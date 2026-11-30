@@ -260,3 +260,28 @@ test('campaign workflow ranks, verifies, links published work and records accept
   await f.api('/api/campaigns',{...campaign,id,weekly:false});
   assert.equal((await view()).weekly,false);assert.equal(runs,1);assert.equal(sends,1);
 });
+test('named homepage upload, aliases, confirmed storage removal and seed suppression', async t => {
+  const seedDir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-seed-'));
+  t.after(() => fs.rm(seedDir, { recursive:true, force:true }));
+  await fs.mkdir(path.join(seedDir,'sample'));
+  await fs.writeFile(path.join(seedDir,'sample/index.html'),'Seed');
+  const f = await fixture(t,{seedDir});
+  const remove = slug => fetch(f.base+'/api/demos/'+slug,{method:'DELETE',headers:{Cookie:f.cookie, Origin:'https://websites.ivorydigital.uk'}});
+  assert.equal((await remove('sample')).status,401);
+  await f.setup();
+  const upload={name:'Merks Car Sales',slug:'merks-car-sales',files:[{path:'merks-car-sales.html',content:Buffer.from('Cars').toString('base64')}]};
+  assert.equal((await f.api('/api/demos',upload)).status,201);
+  for (const suffix of ['', 'merks-car-sales.html']) assert.equal(await (await fetch(f.base+'/merks-car-sales/'+suffix)).text(),'Cars');
+  upload.slug='multiple';
+  upload.files.push({path:'sales.htm',content:Buffer.from('Sales').toString('base64')});
+  assert.equal((await f.api('/api/demos',upload)).status,400);
+  assert.equal((await f.api('/api/demos',{...upload,homepage:'sales.htm'})).status,201);
+  assert.equal(await (await fetch(f.base+'/multiple/')).text(),'Sales');
+  for (const slug of ['merks-car-sales','sample']) {
+    assert.equal((await remove(slug)).status,200);
+    await assert.rejects(fs.stat(path.join(f.data,slug)),{code:'ENOENT'});
+    assert.equal((await fetch(f.base+'/'+slug+'/')).status,404);
+  }
+  await f.restart();
+  assert.deepEqual(await fs.readdir(f.data),['multiple']);
+});

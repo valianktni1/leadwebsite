@@ -21,6 +21,11 @@ function selectFiles(input, folder) {
   selected = [...input.files].map(file => ({ file, path: folder ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name }));
   // macOS and other tools often include hidden metadata that is not part of the website.
   selected = selected.filter(item => !item.path.split('/').some(part => part.startsWith('.')));
+  const pages = selected.map(item => item.path).filter(name => !name.includes('/') && /\.html?$/i.test(name));
+  const index = pages.find(name => name.toLowerCase() === 'index.html');
+  $('homepage').replaceChildren(...pages.map(name => new Option(name, name)));
+  if (index) $('homepage').value = index;
+  $('homepage-label').hidden = pages.length < 2 || Boolean(index);
   $('file-summary').textContent = `${selected.length} files selected · ${(selected.reduce((n, x) => n + x.file.size, 0) / 1024 / 1024).toFixed(1)} MB`;
 }
 $('files').onchange = () => selectFiles($('files'), false);
@@ -51,7 +56,19 @@ function render() {
       catch { showNotice(`Copy this link: ${demo.url}`); }
     };
     const email = element('button', 'button light email-demo', 'Send by email'); email.onclick = () => openEmailComposer({ demo });
-    actions.append(preview, copy); body.append(actions, email); card.append(art, body); grid.append(card);
+    const remove = element('button', 'button light', 'Delete demo');
+    remove.onclick = async () => {
+      if (!window.confirm('Permanently delete “' + demo.name + '” and its entire folder /' + demo.slug + '/ from TrueNAS? Shared links will stop working.')) return;
+      remove.disabled = true;
+      try {
+        const response = await fetch('/api/demos/' + encodeURIComponent(demo.slug), { method: 'DELETE' });
+        if (response.status === 401) { location.replace('/admin'); return; }
+        if (!response.ok) throw new Error((await response.json()).error || 'Deletion failed.');
+        showNotice(demo.name + ' was deleted from storage.');
+        await load();
+      } catch (error) { showNotice(error.message); remove.disabled = false; }
+    };
+    actions.append(preview, copy); body.append(actions, email, remove); card.append(art, body); grid.append(card);
   }
 }
 const demoSelectors = [$('demo-first'), $('demo-second')];
@@ -126,14 +143,14 @@ $('upload-form').onsubmit = async event => {
   event.preventDefault(); $('upload-error').hidden = true;
   const button = $('publish');
   try {
-    if (!selected.some(f => f.path === 'index.html')) throw new Error('Select index.html or a folder containing index.html at its top level.');
+    if (!$('homepage').value) throw new Error('Choose a top-level .html or .htm file for the homepage.');
     if (selected.length > 1000 || selected.reduce((n, f) => n + f.file.size, 0) > 50 * 1024 * 1024) throw new Error('Choose up to 1,000 files, totalling no more than 50 MB.');
     button.disabled = true; button.textContent = 'Uploading demo…';
     const files = [];
     for (const item of selected) files.push({ path: item.path, content: await encodeFile(item.file) });
-    const response = await fetch('/api/demos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('company').value, slug: $('slug').value, files }) });
+    const response = await fetch('/api/demos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('company').value, slug: $('slug').value, homepage: $('homepage').value, files }) });
     const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Upload failed.');
-    $('upload-dialog').close(); $('upload-form').reset(); selected = []; editedSlug = false; $('file-summary').textContent = 'No files selected';
+    $('upload-dialog').close(); $('upload-form').reset(); selected = []; $('homepage').replaceChildren(); $('homepage-label').hidden = true; editedSlug = false; $('file-summary').textContent = 'No files selected';
     showNotice(`Demo published. Ready to share: ${result.url}`); await load();
   } catch (error) { $('upload-error').textContent = error.message; $('upload-error').hidden = false; }
   finally { button.disabled = false; button.textContent = 'Publish demo'; }

@@ -8,7 +8,7 @@ import { createAccountStore, RequestError } from './account.mjs';
 import { createLeadService } from './lib/leads.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.avif': 'image/avif' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.avif': 'image/avif' };
 const RESERVED = new Set(['admin', 'api', 'healthz', 'favicon.ico', 'robots.txt']);
 const slugOK = s => typeof s === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s) && s.length <= 80 && !RESERVED.has(s);
 const inside = (root, candidate) => candidate === root || candidate.startsWith(root + path.sep);
@@ -28,10 +28,21 @@ export async function createApp(options = {}) {
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   const account = await createAccountStore({ prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
   const leads=await createLeadService({configDir,getToken:account.getApifyToken,apify:options.apifyClient,inspect:options.inspectWebsite});
+  const deleted = path.join(configDir, 'deleted-demos');
+  await fs.mkdir(deleted, { recursive: true, mode: 0o700 });
+  // Finish removing a detached folder if the process stopped during deletion.
+  for (const name of await fs.readdir(deleted)) {
+    if (/^pending-[a-f0-9-]{36}$/.test(name)) {
+      await fs.rm(path.join(dataReal, '.' + name), { recursive: true, force: true });
+      await fs.unlink(path.join(deleted, name));
+    }
+  }
   if (options.seedDir !== false) {
     const seeds = options.seedDir || path.join(ROOT, 'seed-demos');
     for (const entry of await fs.readdir(seeds, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; })) {
       if (!entry.isDirectory() || !slugOK(entry.name)) continue;
+      try { await fs.access(path.join(deleted, 'seed-' + entry.name)); continue; }
+      catch (e) { if (e.code !== 'ENOENT') throw e; }
       const destination = path.join(data, entry.name);
       try { await fs.lstat(destination); continue; } catch (e) { if (e.code !== 'ENOENT') throw e; }
       const stage = path.join(data, `.seed-${randomUUID()}`);
@@ -98,6 +109,22 @@ export async function createApp(options = {}) {
           demos.sort((a, b) => b.created.localeCompare(a.created));
           return json(res, 200, { demos, publicURL });
         }
+        const deletion = /^\/api\/demos\/([a-z0-9-]+)$/.exec(pathname);
+        if (deletion && req.method === 'DELETE') {
+          const slug = deletion[1];
+          if (!slugOK(slug) || !await demoExists(slug)) return json(res, 404, { error: 'Demo not found.' });
+          const folder = path.join(dataReal, slug);
+          if (!(await fs.lstat(folder)).isDirectory() || await fs.realpath(folder) !== folder)
+            return json(res, 400, { error: 'Only a demo folder inside the dataset can be deleted.' });
+          const ticket = 'pending-' + randomUUID();
+          const detached = path.join(dataReal, '.' + ticket);
+          await fs.writeFile(path.join(deleted, ticket), slug, { flag: 'wx', mode: 0o600 });
+          await fs.writeFile(path.join(deleted, 'seed-' + slug), '', { mode: 0o600 });
+          await fs.rename(folder, detached);
+          await fs.rm(detached, { recursive: true, force: true, maxRetries: 3 });
+          await fs.unlink(path.join(deleted, ticket));
+          return json(res, 200, { ok: true });
+        }
         if (pathname === '/api/demos' && req.method === 'POST') {
           if (req.headers['content-type'] !== 'application/json') return json(res, 415, { error: 'Upload from the management dashboard' });
           let size = 0;
@@ -119,7 +146,10 @@ export async function createApp(options = {}) {
             const content = Buffer.from(file.content, 'base64'); total += content.length;
             files.push({ path: file.path, content });
           }
-          if (!files.some(f => f.path === 'index.html')) return json(res, 400, { error: 'The demo needs an index.html file in its root folder.' });
+          const pages = files.map(f => f.path).filter(name => !name.includes('/') && /\.html?$/i.test(name));
+          const homepage = body.homepage || (pages.includes('index.html') ? 'index.html' : pages.length === 1 ? pages[0] : '');
+          if (!pages.includes(homepage) || (seen.has('index.html') && homepage.toLowerCase() !== 'index.html'))
+            return json(res, 400, { error: 'Select a top-level HTML homepage. An existing index.html is always the homepage.' });
           if (total > 50 * 1024 * 1024) return json(res, 413, { error: 'Maximum total file size is 50 MB.' });
           const dest = path.join(data, body.slug);
           try { await fs.lstat(dest); return json(res, 409, { error: 'That URL is already in use. Choose another slug, or update its files directly on TrueNAS.' }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -130,6 +160,11 @@ export async function createApp(options = {}) {
               const filename = path.join(stage, ...file.path.split('/'));
               await fs.mkdir(path.dirname(filename), { recursive: true });
               await fs.writeFile(filename, file.content, { flag: 'wx' });
+            }
+            if (homepage !== 'index.html') {
+              // Keep the original URL for navigation links inside a multi-page demo.
+              try { await fs.copyFile(path.join(stage, homepage), path.join(stage, 'index.html'), fs.constants.COPYFILE_EXCL); }
+              catch (e) { if (e.code !== 'EEXIST' || homepage.toLowerCase() !== 'index.html') throw e; }
             }
             await fs.writeFile(path.join(stage, '.demo.json'), JSON.stringify({ name: body.name.trim(), created: new Date().toISOString() }));
             await fs.rename(stage, dest);
