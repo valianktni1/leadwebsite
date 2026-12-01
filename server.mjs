@@ -1,4 +1,5 @@
 import { designQueue } from './lib/design-queue.mjs';
+import { createCalculator } from './lib/calculator.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,7 @@ import { createLeadService } from './lib/leads.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.avif': 'image/avif' };
-const RESERVED = new Set(['admin', 'api', 'healthz', 'favicon.ico', 'robots.txt']);
+const RESERVED = new Set(['admin', 'api', 'healthz', 'favicon.ico', 'robots.txt', 'calculator', 'website-calculator']);
 const slugOK = s => typeof s === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s) && s.length <= 80 && !RESERVED.has(s);
 const inside = (root, candidate) => candidate === root || candidate.startsWith(root + path.sep);
 const safeParts = parts => parts.every(p => p && !p.startsWith('.') && !/[\\:\x00-\x1f]/.test(p));
@@ -27,6 +28,8 @@ export async function createApp(options = {}) {
   };
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   const account = await createAccountStore({ prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
+  const calculator = await createCalculator({ configDir, demoExists });
+  const calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
   const leads=await createLeadService({configDir,getToken:account.getApifyToken,apify:options.apifyClient,inspect:options.inspectWebsite});
   const deleted = path.join(configDir, 'deleted-demos');
   await fs.mkdir(deleted, { recursive: true, mode: 0o700 });
@@ -57,12 +60,22 @@ export async function createApp(options = {}) {
     const headers = { 'Content-Type': MIME[path.extname(filename).toLowerCase()] || 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': res.getHeader('Cache-Control') || 'no-cache' };
     // Opaque origins keep uploaded demos isolated from authenticated management APIs.
     if (demo) headers['Content-Security-Policy'] = "sandbox allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'self'";
+    if (demo && /\.html?$/i.test(filename)) {
+      const slug = path.relative(dataReal, filename).split(path.sep)[0];
+      if (calculator.embedded(slug)) {
+        const original = await fs.readFile(filename, 'utf8');
+        const script = `<script src="/calculator/embed.js" data-source="${slug}"></script>`;
+        const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, script + '</body>') : original + script;
+        headers['Content-Length'] = Buffer.byteLength(html);
+        res.writeHead(200, headers); return res.end(method === 'HEAD' ? undefined : html);
+      }
+    }
     res.writeHead(200, headers);
     if (method === 'HEAD') return res.end();
     createReadStream(filename).on('error', () => res.destroy()).pipe(res);
   }
   let adminPage = await fs.readFile(path.join(ROOT, 'public/admin.html'), 'utf8');
-  for (const script of ['app.js', 'leads.js']) {
+  for (const script of ['app.js', 'leads.js', 'calculator-admin.js']) {
     const bytes = await fs.readFile(path.join(ROOT, 'public', script));
     const version = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
     adminPage = adminPage.replace('{{' + script + '}}', version);
@@ -76,6 +89,22 @@ export async function createApp(options = {}) {
       const pathname = decodeURIComponent(url.pathname);
       if (pathname === '/healthz') return json(res, 200, { status: 'ok' });
       if (pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /\n'); }
+      if (pathname === '/calculator/event') return await calculator.event(req, res, json);
+      const calculatorAssets = { '/calculator/style.css': 'public/calculator.css', '/calculator/app.js': 'public/calculator.js', '/calculator/embed.js': 'public/calculator-embed.js', '/calculator/math.mjs': 'lib/calculator-math.mjs' };
+      if (calculatorAssets[pathname]) {
+        if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Use GET.' });
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        return serve(res, path.join(ROOT, calculatorAssets[pathname]), false, req.method);
+      }
+      if (pathname === '/website-calculator' || pathname === '/website-calculator/') {
+        if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Use GET.' });
+        res.setHeader('Cache-Control', 'no-store');
+        const preview = account.authenticated(req);
+        const data = await calculator.pageData(url.searchParams.get('source'), preview);
+        const html = calculatorPage.replace('{{calculatorData}}', JSON.stringify(data).replace(/</g, '\\u003c'));
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(req.method === 'HEAD' ? undefined : html);
+      }
       const managed = pathname === '/admin' || pathname.startsWith('/admin/') || pathname === '/api' || pathname.startsWith('/api/');
       if (managed) {
         res.setHeader('Cache-Control', 'no-store');
@@ -88,8 +117,9 @@ export async function createApp(options = {}) {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           return res.end(req.method === 'HEAD' ? undefined : adminPage);
         }
-        if (['/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
+        if (['/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
         if (!account.authenticated(req)) return json(res, 401, { error: 'Please sign in to manage your demos.' });
+        if (['/api/calculator/settings', '/api/calculator/stats'].includes(pathname)) return await calculator.admin(req, res, url, json);
         if(await leads.handle(req,res,pathname,json))return;
         if (pathname === '/api/demos' && req.method === 'GET') {
           const entries = await fs.readdir(data, { withFileTypes: true });

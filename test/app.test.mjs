@@ -7,6 +7,7 @@ import { createApp } from '../server.mjs';
 import nodemailer from 'nodemailer';
 
 const email = 'owner@example.com', password = 'test-password-unique-123';
+const calculatorData = html => JSON.parse(html.match(/<script id="calculator-data" type="application\/json">(.*?)<\/script>/s)[1]);
 async function fixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'leadwebsites-'));
   const data = path.join(root, 'demos'), config = path.join(root, 'config');
@@ -284,4 +285,59 @@ test('named homepage upload, aliases, confirmed storage removal and seed suppres
   }
   await f.restart();
   assert.deepEqual(await fs.readdir(f.data),['multiple']);
+});
+
+test('calculator settings are private, persist, and embed only on selected demos with public pricing enabled', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.api('/api/calculator/settings')).status, 401);
+  assert.equal((await f.api('/api/calculator/stats')).status, 401);
+  assert.equal(calculatorData(await (await fetch(f.base + '/website-calculator/')).text()).settings, null);
+  await f.setup();
+  const settings = await (await f.api('/api/calculator/settings')).json();
+  assert.equal(settings.enabled, false);
+  const preview = calculatorData(await (await f.api('/website-calculator/')).text());
+  assert.equal(preview.preview, true); assert.equal(preview.settings.basePrice, 50000);
+  const invalid = { ...settings, basePrice: -1 };
+  assert.equal((await f.api('/api/calculator/settings', invalid)).status, 400);
+  assert.equal((await f.api('/api/calculator/settings', { ...settings, embedDemos: ['missing'] })).status, 400);
+  for (const slug of ['chosen', 'other']) { await fs.mkdir(path.join(f.data, slug)); await fs.writeFile(path.join(f.data, slug, 'index.html'), '<body><h1>Demo</h1></body>'); }
+  const enabled = { ...settings, enabled: true, embedDemos: ['chosen'], contactEmail: 'hello@example.com', priceNote: '</script><script>alert(1)</script>' };
+  assert.equal((await f.api('/api/calculator/settings', enabled, { Origin: 'null' })).status, 403);
+  assert.equal((await f.api('/api/calculator/settings', enabled)).status, 200);
+  const chosen = await fetch(f.base + '/chosen/');
+  assert.match(await chosen.text(), /calculator\/embed.js/);
+  assert.match(chosen.headers.get('content-security-policy'), /sandbox/);
+  assert.doesNotMatch(await (await fetch(f.base + '/other/')).text(), /calculator\/embed.js/);
+  assert.equal(await fs.readFile(path.join(f.data, 'chosen/index.html'), 'utf8'), '<body><h1>Demo</h1></body>');
+  const html = await (await fetch(f.base + '/website-calculator/?source=chosen')).text();
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.equal(calculatorData(html).settings.priceNote, enabled.priceNote);
+  for (const asset of ['app.js','style.css','math.mjs','embed.js']) { const response = await fetch(f.base + '/calculator/' + asset); assert.equal(response.status, 200); assert.equal(response.headers.get('access-control-allow-origin'), '*'); }
+  await f.restart(); await f.api('/api/auth/login', { email, password });
+  assert.deepEqual(await (await f.api('/api/calculator/settings')).json(), enabled);
+  assert.equal((await f.api('/api/calculator/settings', { ...enabled, enabled: false })).status, 200);
+  assert.doesNotMatch(await (await fetch(f.base + '/chosen/')).text(), /calculator\/embed.js/);
+});
+
+test('anonymous calculator usage deduplicates stages, excludes previews and survives restart', async t => {
+  const f = await fixture(t); await f.setup();
+  const settings = await (await f.api('/api/calculator/settings')).json();
+  await f.api('/api/calculator/settings', { ...settings, enabled: true });
+  const session = calculatorData(await (await fetch(f.base + '/website-calculator/')).text());
+  const preview = calculatorData(await (await f.api('/website-calculator/')).text());
+  const event = (token, stage) => fetch(f.base + '/calculator/event', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'null' }, body: JSON.stringify({ token, event: stage }) });
+  const options = await fetch(f.base + '/calculator/event', { method: 'OPTIONS', headers: { Origin: 'null' } });
+  assert.equal(options.status, 204); assert.equal(options.headers.get('access-control-allow-origin'), '*');
+  for (const stage of ['open', 'use', 'use', 'enquire']) assert.equal((await event(session.token, stage)).status, 200);
+  assert.equal((await event(preview.token, 'open')).status, 200);
+  assert.equal((await event(session.token + 'x', 'open')).status, 400);
+  assert.equal((await event(session.token, 'something')).status, 400);
+  const stats = await (await f.api('/api/calculator/stats')).json();
+  assert.deepEqual(stats.totals, { open: 1, use: 1, enquire: 1 });
+  assert.equal(stats.sources[0].source, 'direct');
+  assert.equal((await f.api('/api/calculator/stats?from=bad')).status, 400);
+  await f.restart(); await f.api('/api/auth/login', { email, password });
+  assert.deepEqual((await (await f.api('/api/calculator/stats')).json()).totals, stats.totals);
+  const saved = await fs.readFile(path.join(f.config, 'calculator-usage.json'), 'utf8');
+  assert.equal(saved.includes('owner@example.com'), false); assert.equal(saved.includes('127.0.0.1'), false);
 });

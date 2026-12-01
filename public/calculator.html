@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Website calculator · Ivory Digital</title><link rel="stylesheet" href="/calculator/style.css"><script id="calculator-data" type="application/json">{{calculatorData}}</script><script type="module" src="/calculator/app.js"></script></head>
+<body><main>
+  <h1>Website calculator</h1>
+  <p id="preview-note" class="preview" hidden>Private preview · not counted in usage</p>
+  <p id="unavailable" hidden>Our pricing is being updated. Please visit <a href="https://ivorydigital.uk" target="_blank" rel="noopener">Ivory Digital</a> to discuss your website.</p>
+  <form id="calculator-form" hidden>
+    <p class="guidance" id="page-guidance">Allow a page for each main service or product, plus Home, About and Contact. Dedicated, useful pages can support SEO and relevant local searches. Online shops may need separate product pricing.</p>
+    <div class="control"><div class="control-heading"><label for="pages">Pages per website</label><output id="pages-value" for="pages">5</output></div><input id="pages" type="range" min="1" max="50" value="5" aria-describedby="page-guidance"><div class="range-ends"><span>1 page</span><span>50 pages</span></div></div>
+    <div class="control"><div class="control-heading"><label for="websites">Number of websites</label><output id="websites-value" for="websites">1</output></div><input id="websites" type="range" min="1" max="10" value="1"><div class="range-ends"><span>1 website</span><span>10 websites</span></div></div>
+    <p class="discount-guide" id="discount-guide"></p>
+    <label class="hosting" id="hosting-option" hidden><input type="checkbox" id="hosting"> Include monthly hosting <span id="hosting-rate"></span></label>
+    <section class="estimate" aria-label="Your estimate" aria-live="polite" aria-atomic="true">
+      <div class="price-row"><span id="base-label">Website build</span><span id="base-amount"></span></div>
+      <div class="price-row"><span id="pages-label">Additional pages</span><span id="pages-amount"></span></div>
+      <div class="price-row saving"><span id="saving-label">Multi-website discount</span><span id="saving-amount"></span></div>
+      <div class="price-row total"><span>Build total<small>One-off payment</small></span><strong id="total"></strong></div>
+      <div class="price-row monthly" id="monthly-row" hidden><span>Hosting <small>No multi-website discount</small></span><strong id="monthly"></strong></div>
+    </section>
+    <p class="price-note" id="price-note"></p>
+    <a class="enquire" id="enquire" target="_blank" rel="noopener" hidden>Discuss this estimate <span aria-hidden="true">↗</span></a>
+  </form>
+</main><footer><nav aria-label="Footer"><a href="https://ivorydigital.uk" target="_blank" rel="noopener">Ivory Digital</a></nav><p>Site designed by Ivory Digital</p></footer></body></html>
