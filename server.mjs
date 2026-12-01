@@ -33,6 +33,7 @@ export async function createApp(options = {}) {
   const calculatorHash = createHash('sha256');
   for (const file of ['public/calculator.js', 'public/calculator.css', 'lib/calculator-math.mjs']) calculatorHash.update(await fs.readFile(path.join(ROOT, file)));
   calculatorPage = calculatorPage.replaceAll('{{calculatorVersion}}', calculatorHash.digest('hex').slice(0, 16));
+  const embedVersion = createHash('sha256').update(await fs.readFile(path.join(ROOT, 'public/calculator-embed.js'))).digest('hex').slice(0, 16);
   const leads=await createLeadService({configDir,getToken:account.getApifyToken,apify:options.apifyClient,inspect:options.inspectWebsite});
   const deleted = path.join(configDir, 'deleted-demos');
   await fs.mkdir(deleted, { recursive: true, mode: 0o700 });
@@ -67,7 +68,7 @@ export async function createApp(options = {}) {
       const slug = path.relative(dataReal, filename).split(path.sep)[0];
       if (calculator.embedded(slug)) {
         const original = await fs.readFile(filename, 'utf8');
-        const script = `<script src="/calculator/embed.js" data-source="${slug}"></script>`;
+        const script = `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>`;
         const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, script + '</body>') : original + script;
         headers['Content-Length'] = Buffer.byteLength(html);
         res.writeHead(200, headers); return res.end(method === 'HEAD' ? undefined : html);

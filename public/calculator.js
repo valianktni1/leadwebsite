@@ -14,6 +14,7 @@ async function track(event) {
 if (!settings) $('unavailable').hidden = false;
 else {
   $('calculator-form').hidden = false;
+  $('mobile-price-bar').hidden = false;
   $('preview-note').hidden = !preview;
   $('pages').value = settings.includedPages;
   $('hosting-option').hidden = settings.monthlyHosting === null;
@@ -42,6 +43,7 @@ else {
     $('saving-amount').textContent = quote.saving ? '−' + money(quote.saving) : money(0);
     $('total').textContent = money(quote.total);
     const hasHosting = $('hosting').checked && settings.monthlyHosting !== null;
+    $('monthly-empty').hidden = hasHosting || $('seo').checked;
     $('monthly-row').hidden = !hasHosting && !$('seo').checked;
     $('hosting-row').hidden = !hasHosting;
     $('hosting-monthly').textContent = money(quote.hostingMonthly);
@@ -49,6 +51,10 @@ else {
     $('seo-monthly').textContent = money(quote.seoMonthly);
     $('seo-breakdown').textContent = `${quote.websites} × (${money(settings.monthlySeo)} + ${quote.seoExtraPages} extra pages × ${money(settings.seoExtraPagePrice)})`;
     $('monthly').textContent = money(quote.monthly) + ' / month';
+    $('glance-build').textContent = money(quote.total);
+    $('glance-build-label').textContent = $('selling').checked || $('custom-app').checked ? 'Build before quoted extras' : 'One-off build';
+    $('glance-monthly').textContent = hasHosting || $('seo').checked ? money(quote.monthly) + '/mo' : 'Not selected';
+    $('glance-note').hidden = !$('selling').checked && !$('custom-app').checked;
     const extras = [hasHosting ? `Monthly hosting: ${money(quote.hostingMonthly)}` : '', $('seo').checked ? `Monthly SEO & AI-ready search: ${money(quote.seoMonthly)}` : '', hasHosting || $('seo').checked ? `Monthly total: ${money(quote.monthly)}` : '', $('selling').checked ? 'Online selling setup: additional charge to be confirmed before work starts.' : '', $('custom-app').checked ? 'Custom / booking app: price to be confirmed following consultation.' : ''].filter(Boolean).join('\n');
     const summary = `Hello Ivory Digital,\n\nI'd like to discuss ${quote.websites} website(s), with ${quote.pages} pages per website.\nBuild subtotal: ${money(quote.subtotal)}\nDiscount: ${quote.discountPercent}% (${money(quote.saving)})\n${buildLabel}: ${money(quote.total)}\n${extras}\n\n${settings.priceNote}`;
     $('enquire').href = 'mailto:' + settings.contactEmail + '?subject=' + encodeURIComponent('My website estimate') + '&body=' + encodeURIComponent(summary);
