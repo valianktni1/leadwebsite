@@ -29,7 +29,10 @@ export async function createApp(options = {}) {
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   const account = await createAccountStore({ prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
   const calculator = await createCalculator({ configDir, demoExists });
-  const calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
+  let calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
+  const calculatorHash = createHash('sha256');
+  for (const file of ['public/calculator.js', 'public/calculator.css', 'lib/calculator-math.mjs']) calculatorHash.update(await fs.readFile(path.join(ROOT, file)));
+  calculatorPage = calculatorPage.replaceAll('{{calculatorVersion}}', calculatorHash.digest('hex').slice(0, 16));
   const leads=await createLeadService({configDir,getToken:account.getApifyToken,apify:options.apifyClient,inspect:options.inspectWebsite});
   const deleted = path.join(configDir, 'deleted-demos');
   await fs.mkdir(deleted, { recursive: true, mode: 0o700 });

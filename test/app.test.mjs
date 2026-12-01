@@ -315,6 +315,8 @@ test('calculator settings are private, persist, and embed only on selected demos
   assert.doesNotMatch(await (await fetch(f.base + '/other/')).text(), /calculator\/embed.js/);
   assert.equal(await fs.readFile(path.join(f.data, 'chosen/index.html'), 'utf8'), '<body><h1>Demo</h1></body>');
   const html = await (await fetch(f.base + '/website-calculator/?source=chosen')).text();
+  assert.match(html, /calculator\/app\.js\?v=[a-f0-9]{16}/);
+  assert.match(html, /calculator\/style\.css\?v=[a-f0-9]{16}/);
   assert.doesNotMatch(html, /<script>alert/);
   assert.equal(calculatorData(html).settings.priceNote, enabled.priceNote);
   for (const asset of ['app.js','style.css','math.mjs','embed.js']) { const response = await fetch(f.base + '/calculator/' + asset); assert.equal(response.status, 200); assert.equal(response.headers.get('access-control-allow-origin'), '*'); }

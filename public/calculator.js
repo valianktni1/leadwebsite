@@ -1,4 +1,4 @@
-import { calculateQuote } from '/calculator/math.mjs';
+const { calculateQuote } = await import('/calculator/math.mjs' + new URL(import.meta.url).search);
 const $ = id => document.getElementById(id);
 const { settings, preview, token } = JSON.parse($('calculator-data').textContent);
 const money = pence => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: pence % 100 ? 2 : 0 }).format(pence / 100);
