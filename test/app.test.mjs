@@ -183,7 +183,8 @@ test('saved sales sender reaches actual MIME headers and envelope for both send 
 
 test('bundled demos seed once and never overwrite dataset edits', async t => {
   const f = await fixture(t, { seedDir: path.resolve('seed-demos') }); await f.setup();
-  const list = await (await f.api('/api/demos')).json(); assert.equal(list.demos.length, 2);
+  const list = await (await f.api('/api/demos')).json();
+  assert.deepEqual(list.demos.map(demo => demo.slug).sort(), ['alder-and-ash', 'little-colour-club', 'vale-plumbing']);
   for (const slug of ['alder-and-ash', 'vale-plumbing']) {
     const html = await (await fetch(`${f.base}/${slug}/`)).text(); assert.match(html, /Site designed by Ivory Digital/);
     assert.equal((await fetch(`${f.base}/${slug}/style.css`)).status, 200);
