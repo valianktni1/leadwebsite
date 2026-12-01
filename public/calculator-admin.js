@@ -1,7 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const moneyFields = ['basePrice', 'extraPagePrice', 'monthlyHosting'];
-  const numberFields = ['includedPages', 'twoDiscount', 'threePlusDiscount'];
+  const moneyFields = ['basePrice', 'extraPagePrice', 'monthlyHosting', 'monthlySeo', 'seoExtraPagePrice'];
+  const numberFields = ['includedPages', 'twoDiscount', 'threePlusDiscount', 'seoIncludedPages'];
   let loaded = false, dirty = false, loading;
   function message(text, failure = false) { $('calculator-message').textContent = text; $('calculator-message').className = failure ? 'error' : 'help'; }
   async function api(url, body) {

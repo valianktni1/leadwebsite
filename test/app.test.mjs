@@ -296,13 +296,17 @@ test('calculator settings are private, persist, and embed only on selected demos
   await f.setup();
   const settings = await (await f.api('/api/calculator/settings')).json();
   assert.equal(settings.enabled, false);
+  assert.equal(settings.monthlySeo, 3500);
+  assert.equal(settings.seoIncludedPages, 4);
+  assert.equal(settings.seoExtraPagePrice, 875);
+  assert.equal((await f.api('/api/calculator/settings', { ...settings, seoExtraPagePrice: -1 })).status, 400);
   const preview = calculatorData(await (await f.api('/website-calculator/')).text());
   assert.equal(preview.preview, true); assert.equal(preview.settings.basePrice, 50000);
   const invalid = { ...settings, basePrice: -1 };
   assert.equal((await f.api('/api/calculator/settings', invalid)).status, 400);
   assert.equal((await f.api('/api/calculator/settings', { ...settings, embedDemos: ['missing'] })).status, 400);
   for (const slug of ['chosen', 'other']) { await fs.mkdir(path.join(f.data, slug)); await fs.writeFile(path.join(f.data, slug, 'index.html'), '<body><h1>Demo</h1></body>'); }
-  const enabled = { ...settings, enabled: true, embedDemos: ['chosen'], contactEmail: 'hello@example.com', priceNote: '</script><script>alert(1)</script>' };
+  const enabled = { ...settings, enabled: true, seoExtraPagePrice: 500, embedDemos: ['chosen'], contactEmail: 'hello@example.com', priceNote: '</script><script>alert(1)</script>' };
   assert.equal((await f.api('/api/calculator/settings', enabled, { Origin: 'null' })).status, 403);
   assert.equal((await f.api('/api/calculator/settings', enabled)).status, 200);
   const chosen = await fetch(f.base + '/chosen/');

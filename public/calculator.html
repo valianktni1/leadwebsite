@@ -9,13 +9,24 @@
     <div class="control"><div class="control-heading"><label for="pages">Pages per website</label><output id="pages-value" for="pages">5</output></div><input id="pages" type="range" min="1" max="50" value="5" aria-describedby="page-guidance"><div class="range-ends"><span>1 page</span><span>50 pages</span></div></div>
     <div class="control"><div class="control-heading"><label for="websites">Number of websites</label><output id="websites-value" for="websites">1</output></div><input id="websites" type="range" min="1" max="10" value="1"><div class="range-ends"><span>1 website</span><span>10 websites</span></div></div>
     <p class="discount-guide" id="discount-guide"></p>
+    <div class="extras" aria-label="Optional services">
+      <label class="extra-option"><input type="checkbox" id="seo"><span>Do you want full on-page SEO and AI-ready search?<small id="seo-rate"></small></span></label>
+      <label class="extra-option"><input type="checkbox" id="selling" aria-controls="selling-note" aria-expanded="false"><span>Will you be selling products online?</span></label>
+      <p class="extra-note" id="selling-note" hidden>Depending on the number of products and the setup involved, an additional charge may apply. We’ll keep this as low as possible and confirm it with you before work starts.</p>
+      <label class="extra-option"><input type="checkbox" id="custom-app" aria-controls="app-note" aria-expanded="false"><span>Do you need a booking app or a custom app?</span></label>
+      <p class="extra-note" id="app-note" hidden>We can design an app tailored to your business and website, such as a booking system. Pricing will be confirmed following a consultation.</p>
+    </div>
     <label class="hosting" id="hosting-option" hidden><input type="checkbox" id="hosting"> Include monthly hosting <span id="hosting-rate"></span></label>
     <section class="estimate" aria-label="Your estimate" aria-live="polite" aria-atomic="true">
       <div class="price-row"><span id="base-label">Website build</span><span id="base-amount"></span></div>
       <div class="price-row"><span id="pages-label">Additional pages</span><span id="pages-amount"></span></div>
       <div class="price-row saving"><span id="saving-label">Multi-website discount</span><span id="saving-amount"></span></div>
-      <div class="price-row total"><span>Build total<small>One-off payment</small></span><strong id="total"></strong></div>
-      <div class="price-row monthly" id="monthly-row" hidden><span>Hosting <small>No multi-website discount</small></span><strong id="monthly"></strong></div>
+      <div class="price-row total"><span><span id="build-total-label">Build total</span><small>One-off payment</small></span><strong id="total"></strong></div>
+      <div class="price-row" id="selling-row" hidden><span>Online selling setup</span><span>To be confirmed</span></div>
+      <div class="price-row" id="app-row" hidden><span>Custom / booking app</span><span>After consultation</span></div>
+      <div class="price-row" id="hosting-row" hidden><span>Monthly hosting</span><span id="hosting-monthly"></span></div>
+      <div class="price-row" id="seo-row" hidden><span>Monthly SEO &amp; AI-ready search<small id="seo-breakdown"></small></span><span id="seo-monthly"></span></div>
+      <div class="price-row monthly" id="monthly-row" hidden><span>Monthly total <small>No multi-website discount</small></span><strong id="monthly"></strong></div>
     </section>
     <p class="price-note" id="price-note"></p>
     <a class="enquire" id="enquire" target="_blank" rel="noopener" hidden>Discuss this estimate <span aria-hidden="true">↗</span></a>

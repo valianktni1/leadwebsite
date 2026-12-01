@@ -13,3 +13,16 @@ test('calculator shows standard, 10% and 15% build prices with hosting kept sepa
   assert.equal(calculateQuote({ ...settings, basePrice: 10001 }, 1, 3).total, 25503);
   for (const [pages, sites] of [[0,1],[51,1],[1,0],[1,11],[1.5,2]]) assert.throws(() => calculateQuote(settings, pages, sites));
 });
+
+test('monthly SEO includes four pages, scales with extra pages and websites, and stays outside build discounts', () => {
+  const rates = { ...settings, monthlySeo: 3500, seoIncludedPages: 4, seoExtraPagePrice: 875 };
+  assert.equal(calculateQuote(rates, 4, 1, false, true).monthly, 3500);
+  assert.equal(calculateQuote(rates, 2, 1, false, true).monthly, 3500);
+  const ten = calculateQuote(rates, 10, 1, false, true);
+  assert.equal(ten.seoMonthly, 8750);
+  assert.equal(ten.total, calculateQuote(rates, 10, 1).total);
+  const two = calculateQuote(rates, 10, 2, true, true);
+  assert.equal(two.seoMonthly, 17500); assert.equal(two.hostingMonthly, 5000); assert.equal(two.monthly, 22500);
+  assert.equal(calculateQuote({ ...rates, seoExtraPagePrice: 500 }, 10, 1, false, true).monthly, 6500);
+  assert.equal(calculateQuote(rates, 10, 1, false, false).monthly, 0);
+});

@@ -22,7 +22,16 @@ else {
   $('price-note').textContent = settings.priceNote;
   $('enquire').hidden = !settings.contactEmail;
   function render() {
-    const quote = calculateQuote(settings, Number($('pages').value), Number($('websites').value), $('hosting').checked);
+    const quote = calculateQuote(settings, Number($('pages').value), Number($('websites').value), $('hosting').checked, $('seo').checked);
+    $('seo-rate').textContent = `${money(settings.monthlySeo)}/month includes ${settings.seoIncludedPages} pages · +${money(settings.seoExtraPagePrice)} per extra page/month, per website.`;
+    $('selling-note').hidden = !$('selling').checked;
+    $('app-note').hidden = !$('custom-app').checked;
+    $('selling').setAttribute('aria-expanded', String($('selling').checked));
+    $('custom-app').setAttribute('aria-expanded', String($('custom-app').checked));
+    $('selling-row').hidden = !$('selling').checked;
+    $('app-row').hidden = !$('custom-app').checked;
+    const buildLabel = $('selling').checked || $('custom-app').checked ? 'Build total before quoted extras' : 'Build total';
+    $('build-total-label').textContent = buildLabel;
     $('pages-value').value = quote.pages;
     $('websites-value').value = quote.websites;
     $('base-label').textContent = `${quote.websites} × base build (${settings.includedPages} ${settings.includedPages === 1 ? 'page' : 'pages'} each)`;
@@ -32,12 +41,19 @@ else {
     $('saving-label').textContent = `Multi-website discount (${quote.discountPercent}%)`;
     $('saving-amount').textContent = quote.saving ? '−' + money(quote.saving) : money(0);
     $('total').textContent = money(quote.total);
-    $('monthly-row').hidden = !$('hosting').checked || settings.monthlyHosting === null;
+    const hasHosting = $('hosting').checked && settings.monthlyHosting !== null;
+    $('monthly-row').hidden = !hasHosting && !$('seo').checked;
+    $('hosting-row').hidden = !hasHosting;
+    $('hosting-monthly').textContent = money(quote.hostingMonthly);
+    $('seo-row').hidden = !$('seo').checked;
+    $('seo-monthly').textContent = money(quote.seoMonthly);
+    $('seo-breakdown').textContent = `${quote.websites} × (${money(settings.monthlySeo)} + ${quote.seoExtraPages} extra pages × ${money(settings.seoExtraPagePrice)})`;
     $('monthly').textContent = money(quote.monthly) + ' / month';
-    const summary = `Hello Ivory Digital,\n\nI'd like to discuss ${quote.websites} website(s), with ${quote.pages} pages per website.\nBuild subtotal: ${money(quote.subtotal)}\nDiscount: ${quote.discountPercent}% (${money(quote.saving)})\nBuild total: ${money(quote.total)}\n${$('hosting').checked ? 'Monthly hosting: ' + money(quote.monthly) + '\n' : ''}\n${settings.priceNote}`;
+    const extras = [hasHosting ? `Monthly hosting: ${money(quote.hostingMonthly)}` : '', $('seo').checked ? `Monthly SEO & AI-ready search: ${money(quote.seoMonthly)}` : '', hasHosting || $('seo').checked ? `Monthly total: ${money(quote.monthly)}` : '', $('selling').checked ? 'Online selling setup: additional charge to be confirmed before work starts.' : '', $('custom-app').checked ? 'Custom / booking app: price to be confirmed following consultation.' : ''].filter(Boolean).join('\n');
+    const summary = `Hello Ivory Digital,\n\nI'd like to discuss ${quote.websites} website(s), with ${quote.pages} pages per website.\nBuild subtotal: ${money(quote.subtotal)}\nDiscount: ${quote.discountPercent}% (${money(quote.saving)})\n${buildLabel}: ${money(quote.total)}\n${extras}\n\n${settings.priceNote}`;
     $('enquire').href = 'mailto:' + settings.contactEmail + '?subject=' + encodeURIComponent('My website estimate') + '&body=' + encodeURIComponent(summary);
   }
-  for (const id of ['pages', 'websites', 'hosting']) $(id).addEventListener('input', () => { render(); track('use'); });
+  for (const id of ['pages', 'websites', 'hosting', 'seo', 'selling', 'custom-app']) $(id).addEventListener('input', () => { render(); track('use'); });
   $('enquire').addEventListener('click', () => track('enquire'));
   $('calculator-form').addEventListener('submit', event => event.preventDefault());
   render();
