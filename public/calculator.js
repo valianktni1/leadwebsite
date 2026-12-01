@@ -15,7 +15,7 @@ if (!settings) $('unavailable').hidden = false;
 else {
   $('calculator-form').hidden = false;
   $('preview-note').hidden = !preview;
-  $('pages').value = Math.max(5, settings.includedPages);
+  $('pages').value = settings.includedPages;
   $('hosting-option').hidden = settings.monthlyHosting === null;
   $('hosting-rate').textContent = settings.monthlyHosting === null ? '' : `(${money(settings.monthlyHosting)} / website)`;
   $('discount-guide').textContent = `2 websites: ${settings.twoDiscount}% off · 3 or more: ${settings.threePlusDiscount}% off the build price.`;
