@@ -6,8 +6,10 @@ import os from 'node:os';
 import { createApp } from '../server.mjs';
 import nodemailer from 'nodemailer';
 
+const withoutCounter = html => html.replace(/<script src="\/demo-analytics\/view\.js" data-view-token="[^"]+"><\/script>/g, '');
 const email = 'owner@example.com', password = 'test-password-unique-123';
 const calculatorData = html => JSON.parse(html.match(/<script id="calculator-data" type="application\/json">(.*?)<\/script>/s)[1]);
+const viewToken = html => html.match(/data-view-token="([^"]+)"/)?.[1];
 async function fixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'leadwebsites-'));
   const data = path.join(root, 'demos'), config = path.join(root, 'config');
@@ -77,11 +79,11 @@ test('demo uploads, assets, traversal protection and direct filesystem discovery
   const list = await (await f.api('/api/demos')).json(); assert.equal(list.demos.length, 1); assert.equal(list.demos[0].name, body.name);
   const redirect = await fetch(`${f.base}/willow-and-stone`, { redirect: 'manual' }); assert.equal(redirect.status, 308);
   assert.equal(redirect.headers.get('location'), '/willow-and-stone/');
-  const demo = await fetch(`${f.base}/willow-and-stone/`); assert.equal(await demo.text(), content);
+  const demo = await fetch(`${f.base}/willow-and-stone/`); assert.equal(withoutCounter(await demo.text()), content);
   assert.match(demo.headers.get('content-security-policy'), /sandbox/);
   assert.equal(demo.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
   assert.equal(await (await fetch(`${f.base}/willow-and-stone/assets/site.css`)).text(), 'body{color:green}');
-  assert.equal((await fetch(`${f.base}/willow-and-stone/`, { method: 'HEAD' })).headers.get('content-length'), String(Buffer.byteLength(content)));
+  assert.ok(Number((await fetch(`${f.base}/willow-and-stone/`, { method: 'HEAD' })).headers.get('content-length')) > Buffer.byteLength(content));
   assert.equal((await f.api('/api/demos', body)).status, 409);
   assert.equal((await f.api('/api/demos', { ...body, slug: 'admin' })).status, 400);
   assert.equal((await f.api('/api/demos', { ...body, slug: 'no-index', files: [body.files[1]] })).status, 400);
@@ -190,7 +192,7 @@ test('bundled demos seed once and never overwrite dataset edits', async t => {
     assert.equal((await fetch(`${f.base}/${slug}/style.css`)).status, 200);
   }
   await fs.writeFile(path.join(f.data, 'vale-plumbing/index.html'), '<h1>Edited locally</h1>'); await f.restart();
-  assert.equal(await (await fetch(`${f.base}/vale-plumbing/`)).text(), '<h1>Edited locally</h1>');
+  assert.equal(withoutCounter(await (await fetch(`${f.base}/vale-plumbing/`)).text()), '<h1>Edited locally</h1>');
 });
 
 test('private design queue keeps briefs across a restart and requires a paired connector to acknowledge', async t => {
@@ -273,12 +275,12 @@ test('named homepage upload, aliases, confirmed storage removal and seed suppres
   await f.setup();
   const upload={name:'Merks Car Sales',slug:'merks-car-sales',files:[{path:'merks-car-sales.html',content:Buffer.from('Cars').toString('base64')}]};
   assert.equal((await f.api('/api/demos',upload)).status,201);
-  for (const suffix of ['', 'merks-car-sales.html']) assert.equal(await (await fetch(f.base+'/merks-car-sales/'+suffix)).text(),'Cars');
+  for (const suffix of ['', 'merks-car-sales.html']) assert.equal(withoutCounter(await (await fetch(f.base+'/merks-car-sales/'+suffix)).text()),'Cars');
   upload.slug='multiple';
   upload.files.push({path:'sales.htm',content:Buffer.from('Sales').toString('base64')});
   assert.equal((await f.api('/api/demos',upload)).status,400);
   assert.equal((await f.api('/api/demos',{...upload,homepage:'sales.htm'})).status,201);
-  assert.equal(await (await fetch(f.base+'/multiple/')).text(),'Sales');
+  assert.equal(withoutCounter(await (await fetch(f.base+'/multiple/')).text()),'Sales');
   for (const slug of ['merks-car-sales','sample']) {
     assert.equal((await remove(slug)).status,200);
     await assert.rejects(fs.stat(path.join(f.data,slug)),{code:'ENOENT'});
@@ -347,4 +349,50 @@ test('anonymous calculator usage deduplicates stages, excludes previews and surv
   assert.deepEqual((await (await f.api('/api/calculator/stats')).json()).totals, stats.totals);
   const saved = await fs.readFile(path.join(f.config, 'calculator-usage.json'), 'utf8');
   assert.equal(saved.includes('owner@example.com'), false); assert.equal(saved.includes('127.0.0.1'), false);
+});
+
+
+test('demo counters record visible-page events privately without changing demo files or sandboxing', async t => {
+  const f = await fixture(t); await f.setup();
+  const original = '<!doctype html><html><body><h1>Appointments</h1></body></html>';
+  const slug = 'appointmentdemo';
+  await f.api('/api/demos', { name: 'Appointments demo', slug, files: [
+    { path: 'index.html', content: Buffer.from(original).toString('base64') },
+    { path: 'about.htm', content: Buffer.from('<h1>About</h1>').toString('base64') },
+    { path: 'site.css', content: Buffer.from('body{}').toString('base64') }
+  ] });
+  const list = async () => (await (await f.api('/api/demos')).json());
+  const send = (token, headers = {}) => fetch(f.base + '/demo-analytics/event', { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ token }) });
+  const response = await fetch(f.base + '/' + slug + '/');
+  const html = await response.text(), first = viewToken(html);
+  assert.ok(first); assert.equal(withoutCounter(html), original);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.match(response.headers.get('content-security-policy'), /^sandbox /);
+  assert.doesNotMatch(response.headers.get('content-security-policy'), /allow-same-origin/);
+  assert.equal((await list()).demos[0].stats.views, 0);
+  assert.equal(await fs.readFile(path.join(f.data, slug, 'index.html'), 'utf8'), original);
+  assert.equal((await send(first)).status, 200);
+  assert.equal((await send(first)).status, 200);
+  assert.equal((await list()).demos[0].stats.views, 1);
+  assert.equal((await fetch(f.base + '/api/demos')).status, 401);
+  assert.equal((await fetch(f.base + '/demo-analytics/event')).status, 405);
+  assert.equal((await send('invalid')).status, 400);
+  const preflight = await fetch(f.base + '/demo-analytics/event', { method: 'OPTIONS', headers: { Origin: 'null' } });
+  assert.equal(preflight.status, 204); assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+  assert.equal(viewToken(await (await f.api('/' + slug + '/')).text()), undefined);
+  assert.equal(viewToken(await (await fetch(f.base + '/' + slug + '/', { headers: { 'User-Agent': 'facebookexternalhit/1.1' } })).text()), undefined);
+  assert.equal(viewToken(await (await fetch(f.base + '/' + slug + '/', { headers: { Purpose: 'prefetch' } })).text()), undefined);
+  assert.equal((await fetch(f.base + '/' + slug + '/', { method: 'HEAD' })).status, 200);
+  assert.equal((await fetch(f.base + '/' + slug + '/site.css')).status, 200);
+  assert.equal((await fetch(f.base + '/' + slug + '/missing')).status, 404);
+  assert.equal((await list()).demos[0].stats.views, 1);
+  const second = viewToken(await (await fetch(f.base + '/' + slug + '/about.htm')).text());
+  await send(second); assert.equal((await list()).demos[0].stats.views, 2);
+  await f.restart();
+  await f.api('/api/auth/login', { email, password });
+  await send(first);
+  const summary = await list();
+  assert.equal(summary.demos[0].stats.views, 2); assert.equal(summary.analytics.totals.views, 2);
+  assert.ok(summary.demos[0].stats.lastViewed); assert.equal(summary.analytics.timezone, 'Europe/London');
+  assert.match(await (await f.api('/admin')).text(), /Your demo views/);
 });

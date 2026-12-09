@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { createDemoAnalytics } from '../lib/demo-analytics.mjs';
+
+const tokenFrom = html => html.match(/data-view-token="([^"]+)"/)[1];
+const req = (token, headers = {}) => Object.assign(Readable.from([Buffer.from(JSON.stringify({ token }))]), { method: 'POST', headers: { 'content-type': 'application/json', ...headers } });
+const res = () => ({ setHeader() {} });
+const json = () => {};
+test('signed page views deduplicate concurrent retries, persist and reject spoofed counts', async t => {
+  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'demo-counter-'));
+  t.after(() => fs.rm(configDir, { recursive: true, force: true }));
+  let time = Date.parse('2026-07-01T22:59:00Z');
+  let counter = await createDemoAnalytics({ configDir, now: () => time });
+  const opening = () => tokenFrom(counter.script('appointmentdemo', { headers: {} }, false));
+  const first = opening();
+  await Promise.all(Array.from({ length: 15 }, () => counter.event(req(first), res(), json, false)));
+  assert.deepEqual(counter.snapshot(['appointmentdemo']).demos.appointmentdemo, { views: 1, today: 1, last7Days: 1, last30Days: 1, lastViewed: '2026-07-01T22:59:00.000Z' });
+  // London is already on the next day in summer; midnight is 23:00 UTC.
+  time += 120_000;
+  assert.equal(counter.snapshot(['appointmentdemo']).totals.today, 0);
+  await counter.event(req(opening()), res(), json, false);
+  assert.equal(counter.snapshot(['appointmentdemo']).totals.views, 2);
+  assert.equal(counter.snapshot(['appointmentdemo']).totals.today, 1);
+  const startedAt = counter.snapshot([]).startedAt;
+  counter = await createDemoAnalytics({ configDir, now: () => time });
+  await counter.event(req(first), res(), json, false);
+  assert.equal(counter.snapshot(['appointmentdemo']).totals.views, 2);
+  assert.equal(counter.snapshot([]).startedAt, startedAt);
+  const [payload, signature] = first.split('.');
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url')), slug: 'other-demo' })).toString('base64url') + '.' + signature;
+  await assert.rejects(counter.event(req(forged), res(), json, false), /Invalid view token/);
+  await assert.rejects(counter.event(req(payload + '.' + 'é'.repeat(43)), res(), json, false), /Invalid view token/);
+  await counter.event(req(opening()), res(), json, true);
+  await counter.event(req(opening(), { 'user-agent': 'facebookexternalhit/1.1' }), res(), json, false);
+  assert.equal(counter.snapshot(['appointmentdemo']).totals.views, 2);
+  for (const headers of [{ 'user-agent': 'Googlebot' }, { purpose: 'prefetch' }, { 'sec-purpose': 'prerender' }]) assert.equal(counter.script('appointmentdemo', { headers }, false), '');
+  assert.equal(counter.script('appointmentdemo', { headers: {} }, true), '');
+  time += 91 * 86400_000;
+  await assert.rejects(counter.event(req(first), res(), json, false), /expired/);
+  await counter.event(req(opening()), res(), json, false);
+  const summary = counter.snapshot(['appointmentdemo']);
+  assert.equal(summary.totals.views, 3); assert.equal(summary.totals.last30Days, 1);
+  const stored = await fs.readFile(path.join(configDir, 'demo-views.json'), 'utf8');
+  assert.equal(Object.keys(JSON.parse(stored).days).length, 1);
+  assert.doesNotMatch(stored, /user-agent|email|remoteAddress|cookie/i);
+  // A valid slug matching an Object prototype name still has ordinary numeric counters.
+  const special = tokenFrom(counter.script('constructor', { headers: {} }, false));
+  await counter.event(req(special), res(), json, false);
+  assert.equal(counter.snapshot(['constructor']).totals.views, 1);
+  assert.equal(counter.snapshot(['appointmentdemo']).totals.views, 3);
+});

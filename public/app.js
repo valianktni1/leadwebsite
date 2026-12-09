@@ -49,6 +49,12 @@ function render() {
     const body = element('div', 'card-body');
     const url = element('span', 'site-url', demo.url.replace('https://', '')); url.title = demo.url;
     body.append(element('h3', '', demo.name), url, element('p', 'card-meta', `Added ${new Date(demo.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`));
+    const stats = demo.stats || {};
+    const metrics = element('div', 'demo-card-metrics');
+    const metric = (label, value) => { const item = element('div', ''); item.append(element('strong', '', Number(value || 0).toLocaleString('en-GB')), element('span', '', label)); return item; };
+    metrics.append(metric('Page views', stats.views), metric('Today', stats.today), metric('Last 7 days', stats.last7Days));
+    const lastViewed = stats.lastViewed ? new Date(stats.lastViewed).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UK time' : 'No recorded views yet';
+    body.append(metrics, element('p', 'demo-last-viewed', stats.lastViewed ? 'Last viewed ' + lastViewed : lastViewed));
     const actions = element('div', 'card-actions');
     const preview = element('a', 'button light', 'View demo'); preview.href = demo.url; preview.target = '_blank'; preview.rel = 'noopener noreferrer';
     const copy = element('button', 'button dark', 'Copy link'); copy.onclick = async () => {
@@ -136,8 +142,15 @@ async function openEmailComposer({ lead, demo, followup=false }) {
 async function load() {
   try {
     const data = await request('/api/demos'); demos = data.demos; publicURL = data.publicURL; updateURL(); render();
+    const totals = data.analytics?.totals || {};
+    const summary = $('demo-view-totals'); summary.replaceChildren();
+    for (const [key, label] of [['views', 'Total page views'], ['today', 'Today'], ['last7Days', 'Last 7 days'], ['last30Days', 'Last 30 days']]) {
+      const item = element('div', 'demo-view-stat'); item.append(element('span', '', label), element('strong', '', Number(totals[key] || 0).toLocaleString('en-GB'))); summary.append(item);
+    }
+    $('demo-view-note').textContent = data.analytics?.startedAt ? 'Counting since ' + new Date(data.analytics.startedAt).toLocaleDateString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric' }) + '. Updated ' + new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) + ' UK time. Totals cover demos currently in your collection.' : 'Counters start when this update is deployed.';
   } catch (e) { showNotice(e.message); }
 }
+$('refresh-demo-views').onclick = async () => { const button = $('refresh-demo-views'); button.disabled = true; try { await load(); } finally { button.disabled = false; } };
 const encodeFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error('Unable to read a selected file.')); reader.onload = () => resolve(reader.result.split(',')[1]); reader.readAsDataURL(file); });
 $('upload-form').onsubmit = async event => {
   event.preventDefault(); $('upload-error').hidden = true;
@@ -259,3 +272,4 @@ $('design-form').onsubmit = async event => {
   } catch (e) { $('design-feedback').textContent = e.message; $('design-submit').disabled = false; }
   finally { designBusy = false; }
 };
+

@@ -1,5 +1,6 @@
 import { designQueue } from './lib/design-queue.mjs';
 import { createCalculator } from './lib/calculator.mjs';
+import { createDemoAnalytics } from './lib/demo-analytics.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,7 @@ import { createLeadService } from './lib/leads.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.avif': 'image/avif' };
-const RESERVED = new Set(['admin', 'api', 'healthz', 'favicon.ico', 'robots.txt', 'calculator', 'website-calculator']);
+const RESERVED = new Set(['admin', 'api', 'healthz', 'favicon.ico', 'robots.txt', 'calculator', 'website-calculator', 'demo-analytics']);
 const slugOK = s => typeof s === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s) && s.length <= 80 && !RESERVED.has(s);
 const inside = (root, candidate) => candidate === root || candidate.startsWith(root + path.sep);
 const safeParts = parts => parts.every(p => p && !p.startsWith('.') && !/[\\:\x00-\x1f]/.test(p));
@@ -29,6 +30,7 @@ export async function createApp(options = {}) {
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   const account = await createAccountStore({ prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
   const calculator = await createCalculator({ configDir, demoExists });
+  const demoAnalytics = await createDemoAnalytics({ configDir });
   let calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
   const calculatorHash = createHash('sha256');
   for (const file of ['public/calculator.js', 'public/calculator.css', 'lib/calculator-math.mjs']) calculatorHash.update(await fs.readFile(path.join(ROOT, file)));
@@ -57,7 +59,7 @@ export async function createApp(options = {}) {
       finally { await fs.rm(stage, { force: true, recursive: true }); }
     }
   }
-  async function serve(res, filename, demo = false, method = 'GET') {
+  async function serve(res, filename, demo = false, method = 'GET', req = null) {
     let stat;
     try { stat = await fs.stat(filename); } catch { return json(res, 404, { error: 'Page not found' }); }
     if (!stat.isFile()) return json(res, 404, { error: 'Page not found' });
@@ -66,10 +68,14 @@ export async function createApp(options = {}) {
     if (demo) headers['Content-Security-Policy'] = "sandbox allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'self'";
     if (demo && /\.html?$/i.test(filename)) {
       const slug = path.relative(dataReal, filename).split(path.sep)[0];
-      if (calculator.embedded(slug)) {
+      const tracker = req ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
+      const calculatorScript = calculator.embedded(slug) ? `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>` : '';
+      const scripts = tracker + calculatorScript;
+      // Signed per-document tokens and preview exclusions must never be shared from cache.
+      headers['Cache-Control'] = 'no-store';
+      if (scripts) {
         const original = await fs.readFile(filename, 'utf8');
-        const script = `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>`;
-        const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, script + '</body>') : original + script;
+        const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, scripts + '</body>') : original + scripts;
         headers['Content-Length'] = Buffer.byteLength(html);
         res.writeHead(200, headers); return res.end(method === 'HEAD' ? undefined : html);
       }
@@ -93,6 +99,11 @@ export async function createApp(options = {}) {
       const pathname = decodeURIComponent(url.pathname);
       if (pathname === '/healthz') return json(res, 200, { status: 'ok' });
       if (pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /\n'); }
+      if (pathname === '/demo-analytics/event') return await demoAnalytics.event(req, res, json, account.authenticated(req));
+      if (pathname === '/demo-analytics/view.js') {
+        if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Use GET.' });
+        return serve(res, path.join(ROOT, 'public/demo-view.js'), false, req.method);
+      }
       if (pathname === '/calculator/event') return await calculator.event(req, res, json);
       const calculatorAssets = { '/calculator/style.css': 'public/calculator.css', '/calculator/app.js': 'public/calculator.js', '/calculator/embed.js': 'public/calculator-embed.js', '/calculator/math.mjs': 'lib/calculator-math.mjs' };
       if (calculatorAssets[pathname]) {
@@ -141,7 +152,9 @@ export async function createApp(options = {}) {
             } catch {}
           }
           demos.sort((a, b) => b.created.localeCompare(a.created));
-          return json(res, 200, { demos, publicURL });
+          const analytics = demoAnalytics.snapshot(demos.map(demo => demo.slug));
+          for (const demo of demos) demo.stats = analytics.demos[demo.slug];
+          return json(res, 200, { demos, publicURL, analytics: { startedAt: analytics.startedAt, timezone: analytics.timezone, totals: analytics.totals } });
         }
         const deletion = /^\/api\/demos\/([a-z0-9-]+)$/.exec(pathname);
         if (deletion && req.method === 'DELETE') {
@@ -224,7 +237,7 @@ export async function createApp(options = {}) {
       try { real = await fs.realpath(path.join(data, ...parts)); } catch { return json(res, 404, { error: 'Page not found' }); }
       const demoRoot = path.join(dataReal, parts[0]);
       if (!inside(demoRoot, real)) return json(res, 404, { error: 'Page not found' });
-      return serve(res, real, true, req.method);
+      return serve(res, real, true, req.method, req);
     } catch (error) {
       if (error instanceof RequestError) return json(res, error.status, { error: error.message });
       if (error instanceof URIError) return json(res, 400, { error: 'Invalid URL' });
@@ -241,3 +254,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const app = await createApp();
   app.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => console.log(`Lead websites listening on port ${process.env.PORT || 3000}`));
 }
+
