@@ -186,7 +186,7 @@ test('saved sales sender reaches actual MIME headers and envelope for both send 
 test('bundled demos seed once and never overwrite dataset edits', async t => {
   const f = await fixture(t, { seedDir: path.resolve('seed-demos') }); await f.setup();
   const list = await (await f.api('/api/demos')).json();
-  assert.deepEqual(list.demos.map(demo => demo.slug).sort(), ['alder-and-ash', 'little-colour-club', 'vale-plumbing']);
+  assert.deepEqual(list.demos.map(demo => demo.slug).sort(), ['alder-and-ash', 'bridal-walkthrough', 'little-colour-club', 'vale-plumbing']);
   for (const slug of ['alder-and-ash', 'vale-plumbing']) {
     const html = await (await fetch(`${f.base}/${slug}/`)).text(); assert.match(html, /Site designed by Ivory Digital/);
     assert.equal((await fetch(`${f.base}/${slug}/style.css`)).status, 200);
@@ -365,7 +365,7 @@ test('demo counters record visible-page events privately without changing demo f
   const send = (token, headers = {}) => fetch(f.base + '/demo-analytics/event', { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ token }) });
   const response = await fetch(f.base + '/' + slug + '/');
   const html = await response.text(), first = viewToken(html);
-  assert.ok(first); assert.equal(withoutCounter(html), original);
+  assert.ok(first); assert.equal(withoutCounter(html).replace('<script src="/bridal-walkthrough/watch.js?v=1"></script>',''), original);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.match(response.headers.get('content-security-policy'), /^sandbox /);
   assert.doesNotMatch(response.headers.get('content-security-policy'), /allow-same-origin/);
@@ -395,4 +395,21 @@ test('demo counters record visible-page events privately without changing demo f
   assert.equal(summary.demos[0].stats.views, 2); assert.equal(summary.analytics.totals.views, 2);
   assert.ok(summary.demos[0].stats.lastViewed); assert.equal(summary.analytics.timezone, 'Europe/London');
   assert.match(await (await f.api('/admin')).text(), /Your demo views/);
+});
+
+
+test('bridal walkthrough injection preserves stored demo and only changes its homepage response', async t => {
+ const f=await fixture(t,{seedDir:path.resolve('seed-demos')});await fs.mkdir(path.join(f.data,'appointmentdemo'),{recursive:true});
+ const original='<!doctype html><body><h1>Existing demo</h1></body>';for(const name of ['index.html','other.html'])await fs.writeFile(path.join(f.data,'appointmentdemo',name),original);
+ assert.match(await(await fetch(f.base+'/appointmentdemo/')).text(),/\/bridal-walkthrough\/watch\.js\?v=1/);
+ assert.doesNotMatch(await(await fetch(f.base+'/appointmentdemo/other.html')).text(),/watch\.js/);
+ assert.equal(await fs.readFile(path.join(f.data,'appointmentdemo/index.html'),'utf8'),original);
+ const player=await fetch(f.base+'/bridal-walkthrough/');assert.equal(player.status,200);assert.match(await player.text(),/controls playsinline preload="metadata"/);
+ assert.equal((await fetch(f.base+'/bridal-walkthrough/watch.js')).status,200);
+});
+test('portrait video byte ranges support seeking and reject invalid ranges', async t=>{
+ const f=await fixture(t);await fs.mkdir(path.join(f.data,'video'));await fs.writeFile(path.join(f.data,'video/sample.mp4'),Buffer.from('0123456789'));
+ for(const [range,body,expected] of [['bytes=0-3','0123','bytes 0-3/10'],['bytes=-3','789','bytes 7-9/10'],['bytes=8-','89','bytes 8-9/10']]){const r=await fetch(f.base+'/video/sample.mp4',{headers:{Range:range}});assert.equal(r.status,206);assert.equal(r.headers.get('content-type'),'video/mp4');assert.equal(r.headers.get('content-range'),expected);assert.equal(await r.text(),body);}
+ for(const range of ['bytes=20-30','bytes=5-2','bytes=-0','bytes=0-1,5-6']){const r=await fetch(f.base+'/video/sample.mp4',{headers:{Range:range}});assert.equal(r.status,416);assert.equal(r.headers.get('content-range'),'bytes */10');}
+ const head=await fetch(f.base+'/video/sample.mp4',{method:'HEAD',headers:{Range:'bytes=0-3'}});assert.equal(head.status,206);assert.equal(head.headers.get('content-length'),'4');assert.equal(await head.text(),'');
 });

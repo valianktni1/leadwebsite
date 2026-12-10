@@ -70,7 +70,8 @@ export async function createApp(options = {}) {
       const slug = path.relative(dataReal, filename).split(path.sep)[0];
       const tracker = req ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
       const calculatorScript = calculator.embedded(slug) ? `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>` : '';
-      const scripts = tracker + calculatorScript;
+      const walkthroughScript = slug === 'appointmentdemo' && path.basename(filename) === 'index.html' ? '<script src="/bridal-walkthrough/watch.js?v=1"></script>' : '';
+      const scripts = tracker + calculatorScript + walkthroughScript;
       // Signed per-document tokens and preview exclusions must never be shared from cache.
       headers['Cache-Control'] = 'no-store';
       if (scripts) {
@@ -78,6 +79,23 @@ export async function createApp(options = {}) {
         const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, scripts + '</body>') : original + scripts;
         headers['Content-Length'] = Buffer.byteLength(html);
         res.writeHead(200, headers); return res.end(method === 'HEAD' ? undefined : html);
+      }
+    }
+    if (/\.mp4$/i.test(filename)) {
+      headers['Accept-Ranges'] = 'bytes';
+      if (req?.headers.range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+        let start, end;
+        if (match && (match[1] || match[2])) {
+          if (!match[1]) { const suffix = Number(match[2]); start = Math.max(0, stat.size - suffix); end = stat.size - 1; }
+          else { start = Number(match[1]); end = match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1; }
+        }
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= stat.size || end < start) {
+          res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}`, 'Content-Length': 0 }); return res.end();
+        }
+        res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end-start+1 });
+        if (method === 'HEAD') return res.end();
+        return createReadStream(filename, { start, end }).on('error', () => res.destroy()).pipe(res);
       }
     }
     res.writeHead(200, headers);
@@ -254,4 +272,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const app = await createApp();
   app.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => console.log(`Lead websites listening on port ${process.env.PORT || 3000}`));
 }
+
 

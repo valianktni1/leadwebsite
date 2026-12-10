@@ -186,3 +186,17 @@ A small script is injected into HTML responses and records a page view once that
 Reports are only available through the authenticated studio. No visitor names, emails, IP addresses, cookies or browser-storage identifiers are collected by this counter. Signed, short-lived per-document tokens prevent arbitrary slug submission and repeated delivery of the same event from counting again; a bounded recent-token cache survives restarts. Daily aggregates retain 90 days, while lifetime totals and last-viewed times persist. Dates use **Europe/London**. Summary totals cover demos currently in the collection. Reusing a previously removed slug continues its counters.
 
 Private `config/demo-views.json` and `config/demo-views.key` store the counters and signing key; include both in the existing private configuration backups. Demo isolation is unchanged: the browser sandbox is preserved, and counter reports never become public. Rebuild and redeploy the existing `leadwebsites` stack to activate this feature; the mounted demo folders and other settings are preserved.
+
+
+## Bridal appointments video walkthrough
+
+After rebuilding the existing Dockge stack, the public appointmentdemo homepage gains a Watch the walkthrough button. It opens a keyboard-dismissable portrait player. The direct share links are /bridal-walkthrough/ and /appointmentdemo/#walkthrough. The bundled 44-second MP4 is the original portrait Reel (1080×1920); no autoplay is requested. Controls, playsinline and metadata-only preloading are enabled. MP4 responses support single byte ranges for seeking.
+
+The walkthrough is seeded as a new independent demo; existing uploaded appointmentdemo files and browser storage are not rewritten. The button is injected into that demo's index.html response only. All other demo pages keep their normal behaviour. The player links back to the interactive demo. Rebuild using the established Dockge stack:
+
+```bash
+cd /mnt/apps/dockge/data/leadwebsites
+sudo docker compose build --no-cache && sudo docker compose up -d
+```
+
+This retains the existing persistent demo and configuration mounts.
