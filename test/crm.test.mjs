@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openCRM } from '../lib/crm.mjs';
+test('CRM persists changes, protects newer edits and enforces contact restrictions',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'ivory-test-'));
+ let db=openCRM(dir);
+ t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})});
+ const first=db.save({rev:0,name:'Example',email:'demo@example.org',stage:'New',tasks:[{label:'Call',due:'2027-02-18'}],value:595,blocked:true});
+ assert.equal(db.blocked('DEMO@example.org'),true);
+ assert.equal(db.blocked('other@example.org',first.id),true);
+ assert.throws(()=>db.save({...first,rev:0}),/changed/);
+ assert.throws(()=>db.save({...first,id:undefined,rev:0}),/exists/);
+ assert.throws(()=>db.save({...first,due:'2027-02-30'}),/valid date/);
+ assert.throws(()=>db.save({...first,value:-5}),/positive/);
+ db.save({...first,stage:'Won',monthly:35,blocked:false});
+ db.close();db=openCRM(dir);
+ assert.equal(db.blocked('demo@example.org'),false);
+ assert.equal(db.all().length,1);
+ assert.equal(db.all()[0].monthly,35);
+ assert.equal(db.all()[0].tasks[0].label,'Call');
+});

@@ -17,7 +17,7 @@ export async function readJSON(req, max = 100_000) {
   catch { throw new RequestError(400, 'Invalid request data.'); }
 }
 
-export async function createAccountStore({ configDir, publicURL, mailTransport, saveSentCopy = saveHostingerSentCopy, prepareLead, recordMail, demoExists, apifyToken, apifyClient=createApifyClient() }) {
+export async function createAccountStore({ getCRM, configDir, publicURL, mailTransport, saveSentCopy = saveHostingerSentCopy, prepareLead, recordMail, demoExists, apifyToken, apifyClient=createApifyClient() }) {
   await fs.mkdir(configDir, { recursive: true, mode: 0o700 });
   const statePath = path.join(configDir, 'settings.json'), keyPath = path.join(configDir, 'mail.key');
   let state = {};
@@ -138,6 +138,7 @@ export async function createAccountStore({ configDir, publicURL, mailTransport, 
           if (links.length) text += `\n\n${links.length === 1 ? 'Website example' : 'Website examples'}:\n${links.join('\n')}`;
         }
         const leadId=pathname.endsWith('/send') && body.leadId;
+        if(pathname.endsWith('/send') && getCRM?.()?.blocked(to.trim(),leadId||body.crmId))throw new RequestError(409,'This contact is marked Do not contact in CRM.');
         if(leadId)await prepareLead(leadId);
         const transport = smtp(settings);
         let receipt, archive;
@@ -161,6 +162,10 @@ export async function createAccountStore({ configDir, publicURL, mailTransport, 
           receipt = { ok: true, fromEmail: settings.fromEmail, messageId, message: `Email from ${settings.fromEmail} accepted by ${settings.host} for ${to}.${messageId ? ` Message ID: ${messageId}` : ''}` };
         } catch { throw new RequestError(502, 'The mail server could not send this email. Check the saved SMTP credentials, sender address and TLS settings.'); }
         finally { transport.close?.(); }
+        if(!leadId && body.crmId && pathname.endsWith('/send')){
+          try{getCRM().logMail(body.crmId,to,subject,text);}
+          catch{receipt.message+=' CRM history unavailable. Check Sent before retrying.';}
+        }
         if(leadId){
           try{await recordMail(leadId,{at:new Date().toISOString(),to,subject,text,slugs:body.slugs??[body.slug],messageId:receipt.messageId});}
           catch{receipt.message+=' The lead history could not be saved. Check Sent before contacting this business again.';}

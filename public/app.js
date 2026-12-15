@@ -94,10 +94,10 @@ function updateEmailLinks() {
   for (const slug of selected) preview.append(element('p', 'email-preview', demos.find(demo => demo.slug === slug).url));
 }
 for (const select of demoSelectors) select.onchange = updateEmailLinks;
-let emailLeadId;
+let emailLeadId,emailCrmId;
 async function openEmailComposer({ lead, demo, followup=false }) {
   const version = ++composerVersion;
-  emailLeadId=lead?.id;
+  emailLeadId=lead?.id; emailCrmId=lead?.crmId;
   const company = lead?.name || demo.name;
   $('email-form').reset();
   $('email-error').hidden = true;
@@ -119,7 +119,7 @@ async function openEmailComposer({ lead, demo, followup=false }) {
   $('email-dialog').showModal();
   try {
     const [settings, collection, saved] = await Promise.all([request('/api/settings/smtp'), request('/api/demos'), lead ? request('/api/leads/saved') : null]);
-    if(lead)lead={...lead,...saved.leads.find(item=>item.id===lead.id)};
+    if(lead&&!lead.crmId)lead={...lead,...saved.leads.find(item=>item.id===lead.id)};
     if (version !== composerVersion) return;
     demos = collection.demos;
     for (const select of demoSelectors) {
@@ -207,7 +207,7 @@ $('test-smtp').onclick = async () => {
 $('email-form').onsubmit = async event => {
   event.preventDefault(); if ($('send-email').disabled) return; $('close-email').disabled = true; $('send-email').disabled = true; $('send-email').textContent = 'Sending…'; $('email-error').hidden = true;
   try {
-    const result = await request('/api/email/send', { leadId:emailLeadId, slugs: selectedDemoSlugs(), to: $('email-to').value.trim(), subject: $('email-subject').value, message: $('email-message').value });
+    const result = await request('/api/email/send', { leadId:emailLeadId, crmId:emailCrmId, slugs: selectedDemoSlugs(), to: $('email-to').value.trim(), subject: $('email-subject').value, message: $('email-message').value });
     $('email-dialog').close(); $('email-form').reset(); showNotice(result.message); window.dispatchEvent(new Event("lead-updated"));
   } catch (error) { $('email-error').textContent = error.message; $('email-error').hidden = false; }
   finally { $('close-email').disabled = false; $('send-email').disabled = false; $('send-email').textContent = 'Send email'; }

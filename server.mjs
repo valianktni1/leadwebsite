@@ -1,3 +1,4 @@
+import { openCRM } from './lib/crm.mjs';
 import { designQueue } from './lib/design-queue.mjs';
 import { createCalculator } from './lib/calculator.mjs';
 import { createDemoAnalytics } from './lib/demo-analytics.mjs';
@@ -28,7 +29,8 @@ export async function createApp(options = {}) {
     try { const real = await fs.realpath(path.join(data, slug, 'index.html')); return slugOK(slug) && inside(path.join(dataReal, slug), real); } catch { return false; }
   };
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
-  const account = await createAccountStore({ prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
+  let crm;
+  const account = await createAccountStore({ getCRM:()=>crm, prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
   const calculator = await createCalculator({ configDir, demoExists });
   const demoAnalytics = await createDemoAnalytics({ configDir });
   let calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
@@ -37,6 +39,7 @@ export async function createApp(options = {}) {
   calculatorPage = calculatorPage.replaceAll('{{calculatorVersion}}', calculatorHash.digest('hex').slice(0, 16));
   const embedVersion = createHash('sha256').update(await fs.readFile(path.join(ROOT, 'public/calculator-embed.js'))).digest('hex').slice(0, 16);
   const leads=await createLeadService({configDir,getToken:account.getApifyToken,apify:options.apifyClient,inspect:options.inspectWebsite});
+  crm=openCRM(configDir);
   const deleted = path.join(configDir, 'deleted-demos');
   await fs.mkdir(deleted, { recursive: true, mode: 0o700 });
   // Finish removing a detached folder if the process stopped during deletion.
@@ -150,8 +153,9 @@ export async function createApp(options = {}) {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           return res.end(req.method === 'HEAD' ? undefined : adminPage);
         }
-        if (['/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
+        if (['/admin/crm.css','/admin/crm.js','/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
         if (!account.authenticated(req)) return json(res, 401, { error: 'Please sign in to manage your demos.' });
+        if (pathname === '/api/crm') return await crm.handle(req,res,url,json);
         if (['/api/calculator/settings', '/api/calculator/stats'].includes(pathname)) return await calculator.admin(req, res, url, json);
         if(await leads.handle(req,res,pathname,json))return;
         if (pathname === '/api/demos' && req.method === 'GET') {
@@ -264,7 +268,7 @@ export async function createApp(options = {}) {
       else res.destroy();
     }
   });
-  server.on('close',()=>{leads.close().catch(()=>{});});
+  server.on('close',()=>{crm.close();leads.close().catch(()=>{});});
   return server;
 }
 
