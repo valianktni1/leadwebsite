@@ -34,7 +34,8 @@ $('search').oninput = render;
 function element(tag, className, text) { const node = document.createElement(tag); node.className = className; if (text) node.textContent = text; return node; }
 const historyDialog = $('view-history');
 const historyDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric' });
-const historyTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short', hour12: false });
+const historyTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const historyDayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year:'numeric', month:'2-digit', day:'2-digit' });
 let historyRequest = 0;
 $('history-close').onclick = () => historyDialog.close();
 historyDialog.onclose = () => {
@@ -53,44 +54,71 @@ async function showDemoHistory(demo) {
     const { rows, days, distinct, total } = await request('/api/demos/' + encodeURIComponent(demo.slug) + '/history');
     if (version !== historyRequest || !historyDialog.open) return;
     const count = (n, singular, plural) => n.toLocaleString('en-GB') + ' ' + (n === 1 ? singular : plural);
-    status.textContent = rows.length
-      ? count(rows.length, 'view', 'views') + ' from ' + count(distinct, 'distinct IP address', 'distinct IP addresses') + ' in the last 30 days'
-      : total ? 'Earlier views are included in your totals. No individual visits are available for the last 30 days.' : 'No views recorded yet.';
-    if (rows.length) {
-      const scroll = element('div', 'history-scroll');
-      scroll.tabIndex = 0;
-      const table = element('table', 'history-table');
-      table.setAttribute('aria-label', 'Page views, newest first');
-      const header = table.createTHead().insertRow();
-      for (const label of ['Date', 'UK time', 'IP address']) {
-        const th = element('th', '', label);
-        th.scope = 'col';
-        header.append(th);
-      }
-      const list = table.createTBody();
-      const more = element('button', 'view-history-link', 'Show more views');
-      more.type = 'button';
-      let offset = 0;
-      function nextPage() {
-        for (const { at, ip } of rows.slice(offset, offset + 50)) {
-          const date = new Date(at);
-          const row = list.insertRow();
-          row.insertCell().textContent = historyDate.format(date);
-          row.insertCell().textContent = historyTime.format(date);
-          row.insertCell().textContent = ip || 'Unavailable';
-        }
-        offset += 50;
-        more.hidden = offset >= rows.length;
-      }
-      more.onclick = nextPage;
-      nextPage();
-      scroll.append(table);
-      body.append(scroll, more);
-      body.append(element('p', 'history-note', 'People can share an IP address or use several. Refreshing a page counts as another view.'));
+    status.textContent = total ? count(total, 'page view', 'page views') + ' in total' +
+      (distinct ? ' · ' + count(distinct, 'distinct IP address', 'distinct IP addresses') + ' in the last 30 days' : '') : 'No views recorded yet.';
+    const last = demo.stats?.lastViewed;
+    const lastMs = last ? Date.parse(last) : NaN;
+    const records = rows.map(r => ({ ...r, ms: Date.parse(r.at) }));
+    const seen = new Map();
+    for (const row of records) {
+      const key = historyDayKey.format(row.ms);
+      seen.set(key, (seen.get(key) || 0) + 1);
     }
+    // Show only the data actually saved for earlier views. Never infer missing times or addresses.
+    for (const day of days) {
+      let missing = day.views - (seen.get(day.day) || 0);
+      if (missing < 1) continue;
+      if (Number.isFinite(lastMs) && historyDayKey.format(lastMs) === day.day &&
+          !records.some(row => Math.abs(row.ms - lastMs) < 1000) && !rows.length) {
+        records.push({ ms: lastMs, prior: true });
+        missing--;
+      }
+      if (missing) records.push({ ms: Date.parse(day.day + 'T00:00:00Z'), missing });
+    }
+    records.sort((a,b) => b.ms - a.ms);
+    const scroll = element('div', 'history-scroll');
+    scroll.tabIndex = 0;
+    const table = element('table', 'history-table');
+    table.setAttribute('aria-label', 'Page views, newest first');
+    const header = table.createTHead().insertRow();
+    for (const label of ['Date', 'UK time', 'IP address']) {
+      const th = element('th', '', label);
+      th.scope = 'col';
+      header.append(th);
+    }
+    const list = table.createTBody();
+    const more = element('button', 'view-history-link', 'Show more views');
+    more.type = 'button';
+    let offset = 0;
+    function nextPage() {
+      for (const item of records.slice(offset, offset + 50)) {
+        const row = list.insertRow();
+        const dateCell = row.insertCell();
+        dateCell.textContent = historyDate.format(item.ms);
+        if (item.log) dateCell.append(element('small', 'history-source', 'Server log'));
+        if (item.missing) dateCell.append(element('small', 'history-source', count(item.missing, 'view', 'views')));
+        row.insertCell().textContent = item.missing ? 'Unavailable' : historyTime.format(item.ms);
+        row.insertCell().textContent = item.ip || 'Unavailable';
+      }
+      offset += 50;
+      more.hidden = offset >= records.length;
+    }
+    more.onclick = nextPage;
+    nextPage();
+    if (!records.length) {
+      const cell = list.insertRow().insertCell();
+      cell.colSpan = 3;
+      cell.className = 'history-empty';
+      cell.textContent = 'New visits will appear here. Signed-in previews are excluded.';
+    }
+    scroll.append(table);
+    body.append(scroll, more);
+    if (rows.some(r => r.log)) body.append(element('p','history-note','Server log entries match earlier page requests to a view recorded from the same browser and IP. These matches are approximate.'));
+    if (records.some(r => r.missing || r.prior)) body.append(element('p','history-note','Some earlier views only have a date or a last visit time. Unavailable details were never recorded or have expired.'));
+    if (rows.length) body.append(element('p', 'history-note', 'IP addresses are kept for 30 days. People may share an address or use several.'));
     if (days.length) {
       const daily = element('details', 'history-days');
-      daily.open = !rows.length;
+      daily.open = false;
       daily.append(element('summary', '', 'Daily totals for the last 90 days'));
       for (const { day, views } of days) {
         const line = element('div', '');
@@ -99,7 +127,6 @@ async function showDemoHistory(demo) {
       }
       body.append(daily);
     }
-    if (total > rows.length) body.append(element('p', 'history-note', 'Individual records start with the history update and expire after 30 days. Older views still count towards your totals.'));
   } catch (error) {
     if (version !== historyRequest || !historyDialog.open) return;
     status.textContent = 'Could not load this history. ' + error.message;

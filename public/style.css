@@ -41,3 +41,8 @@
   .history-table th:nth-child(2){width:27%}
   .history-head .button{padding:10px;min-height:40px}
 }
+
+.history-source{display:block;margin-top:2px;font-size:11px;color:#685b52}
+.history-table .history-empty{font-family:inherit;text-align:center;padding:22px 12px;color:#685b52}
+.history-table td{overflow-wrap:anywhere}
+@media(max-width:540px){.history-table th:nth-child(2){width:31%}}

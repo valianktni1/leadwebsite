@@ -39,6 +39,14 @@ test('history preserves earlier counts, isolates demos, normalises proxy IPs and
   counter = await createDemoAnalytics({ configDir, now: () => time });
   assert.deepEqual(counter.history('first').rows.map(r => r.ip), ['2001:db8::5', '198.51.100.5', '198.51.100.5']);
   assert.equal(counter.history('first').distinct, 2);
+  assert.equal(counter.history('first').rows[0].log, undefined);
+  counter.close();
+  const imported = JSON.parse(await fs.readFile(file, 'utf8'));
+  imported.history[0].log = true;
+  await fs.writeFile(file, JSON.stringify(imported));
+  counter = await createDemoAnalytics({ configDir, now: () => time });
+  assert.equal(counter.history('first').rows.at(-1).log, true);
+  assert.equal(counter.history('first').rows[0].log, undefined);
   assert.equal(counter.history('first').total, 7);
   assert.equal(counter.history('second').rows.length, 1);
   await counter.forget('second');
