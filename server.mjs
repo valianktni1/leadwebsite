@@ -106,7 +106,7 @@ export async function createApp(options = {}) {
     createReadStream(filename).on('error', () => res.destroy()).pipe(res);
   }
   let adminPage = await fs.readFile(path.join(ROOT, 'public/admin.html'), 'utf8');
-  for (const script of ['app.js', 'leads.js', 'calculator-admin.js']) {
+  for (const script of ['style.css', 'app.js', 'leads.js', 'calculator-admin.js', 'crm.css', 'crm.js']) {
     const bytes = await fs.readFile(path.join(ROOT, 'public', script));
     const version = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
     adminPage = adminPage.replace('{{' + script + '}}', version);

@@ -74,7 +74,14 @@ test('only the signed-in studio can read individual views', async t => {
     assert.equal((await report.json()).rows[0].ip, '203.0.113.10');
     assert.equal((await fetch(base + '/api/demos/absent/history', { headers })).status, 404);
     assert.doesNotMatch(await (await fetch(base + '/api/demos', { headers })).text(), /203\.0\.113/);
-    assert.match(await (await fetch(base + '/admin', { headers })).text(), /id="view-history"/);
+    const studio = await (await fetch(base + '/admin', { headers })).text();
+    for (const id of ['tab-crm', 'view-history', 'demo-view-totals']) assert.ok(studio.includes('id="' + id + '"'));
+    const css = studio.match(/href="(\/admin\/style\.css\?v=[a-f0-9]{16})"/)[1];
+    const sheet = await (await fetch(base + css)).text();
+    assert.match(sheet, /\.demo-view-totals\{display:grid;grid-template-columns:repeat\(4,/);
+    assert.match(sheet, /\.demo-card-metrics\{display:grid;grid-template-columns:repeat\(3,/);
+    assert.match(sheet, /\.view-history-link\{/);
+    assert.match(await (await fetch(base + '/admin/app.js')).text(), /'View history'/);
     assert.doesNotMatch(await (await fetch(base + '/studio-test/', { headers })).text(), /data-view-token/);
   } finally {
     await new Promise(resolve => app.close(resolve));
