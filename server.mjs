@@ -155,6 +155,12 @@ export async function createApp(options = {}) {
         }
         if (['/admin/crm.css','/admin/crm.js','/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
         if (!account.authenticated(req)) return json(res, 401, { error: 'Please sign in to manage your demos.' });
+        const history = /^\/api\/demos\/([a-z0-9-]+)\/history$/.exec(pathname);
+        if (history) {
+          if (req.method !== 'GET') return json(res, 405, { error: 'Use GET.' });
+          if (!slugOK(history[1]) || !await demoExists(history[1])) return json(res, 404, { error: 'Demo not found.' });
+          return json(res, 200, demoAnalytics.history(history[1]));
+        }
         if (pathname === '/api/crm') return await crm.handle(req,res,url,json);
         if (['/api/calculator/settings', '/api/calculator/stats'].includes(pathname)) return await calculator.admin(req, res, url, json);
         if(await leads.handle(req,res,pathname,json))return;
@@ -189,6 +195,7 @@ export async function createApp(options = {}) {
           const detached = path.join(dataReal, '.' + ticket);
           await fs.writeFile(path.join(deleted, ticket), slug, { flag: 'wx', mode: 0o600 });
           await fs.writeFile(path.join(deleted, 'seed-' + slug), '', { mode: 0o600 });
+          await demoAnalytics.forget(slug);
           await fs.rename(folder, detached);
           await fs.rm(detached, { recursive: true, force: true, maxRetries: 3 });
           await fs.unlink(path.join(deleted, ticket));
@@ -268,7 +275,7 @@ export async function createApp(options = {}) {
       else res.destroy();
     }
   });
-  server.on('close',()=>{crm.close();leads.close().catch(()=>{});});
+  server.on('close',()=>{demoAnalytics.close();crm.close();leads.close().catch(()=>{});});
   return server;
 }
 

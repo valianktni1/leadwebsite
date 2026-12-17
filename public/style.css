@@ -15,3 +15,29 @@
 .demo-card-metrics>div{display:flex;flex-direction:column;gap:5px}.demo-card-metrics strong{font-size:24px;line-height:1.2;font-weight:500;font-variant-numeric:tabular-nums}.demo-card-metrics span{font-size:12px;color:#75665a}
 .demo-last-viewed{font-size:12px;color:#75665a;line-height:1.6;margin:13px 0 0;overflow-wrap:anywhere}
 @media(max-width:650px){.demo-analytics{padding:20px 16px}.demo-analytics-heading{align-items:start;flex-wrap:wrap}.demo-view-totals{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.demo-view-stat{padding:15px}.demo-view-stat>strong{font-size:27px}}
+
+.view-history-link{border:0;background:none;color:var(--ink);font:inherit;font-weight:600;font-size:13px;text-decoration:underline;text-underline-offset:4px;padding:9px 0;min-height:38px;margin:4px 0 0;align-self:flex-start}
+.view-history-link:hover{color:#925225}
+.view-history-link+.demo-last-viewed{margin:0}
+#view-history{width:min(660px,calc(100% - 24px));padding:clamp(16px,4vw,32px);max-height:90dvh}
+.history-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.history-head .eyebrow{margin:0 0 7px}
+#history-title{font-size:clamp(21px,4vw,30px);overflow-wrap:anywhere;line-height:1.2}
+#history-status{font-size:15px;line-height:1.55;margin:20px 0 12px}
+.history-scroll{max-height:43vh;overflow:auto;border:1px solid #e8dfd4;border-radius:9px}
+.history-table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;line-height:1.5;text-align:left;font-variant-numeric:tabular-nums}
+.history-table th,.history-table td{padding:12px 10px;vertical-align:top}
+.history-table th{background:#f5eee5;position:sticky;top:0;font-weight:600}
+.history-table td{border-top:1px solid #e8dfd4}
+.history-table td:last-child{overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+.history-note{font-size:13px;line-height:1.55;color:#675c54;margin:12px 0 0}
+.history-days{font-size:14px;margin-top:14px;border-top:1px solid #e8dfd4}
+.history-days summary{font-weight:600;cursor:pointer;padding:15px 0 6px}
+.history-days div{display:flex;justify-content:space-between;gap:10px;padding:9px 0}
+@media(max-width:540px){
+  .history-table{font-size:12px;table-layout:fixed}
+  .history-table th,.history-table td{padding:10px 5px}
+  .history-table th:first-child{width:27%}
+  .history-table th:nth-child(2){width:27%}
+  .history-head .button{padding:10px;min-height:40px}
+}

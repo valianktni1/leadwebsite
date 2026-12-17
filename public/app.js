@@ -32,6 +32,82 @@ $('files').onchange = () => selectFiles($('files'), false);
 $('folder').onchange = () => selectFiles($('folder'), true);
 $('search').oninput = render;
 function element(tag, className, text) { const node = document.createElement(tag); node.className = className; if (text) node.textContent = text; return node; }
+const historyDialog = $('view-history');
+const historyDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric' });
+const historyTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short', hour12: false });
+let historyRequest = 0;
+$('history-close').onclick = () => historyDialog.close();
+historyDialog.onclose = () => {
+  historyRequest++;
+  $('history-body').replaceChildren();
+};
+async function showDemoHistory(demo) {
+  const version = ++historyRequest;
+  const status = $('history-status'), body = $('history-body');
+  $('history-title').textContent = demo.name;
+  status.textContent = 'Loading history…';
+  body.replaceChildren();
+  if (!historyDialog.open) historyDialog.showModal();
+  historyDialog.scrollTop = 0;
+  try {
+    const { rows, days, distinct, total } = await request('/api/demos/' + encodeURIComponent(demo.slug) + '/history');
+    if (version !== historyRequest || !historyDialog.open) return;
+    const count = (n, singular, plural) => n.toLocaleString('en-GB') + ' ' + (n === 1 ? singular : plural);
+    status.textContent = rows.length
+      ? count(rows.length, 'view', 'views') + ' from ' + count(distinct, 'distinct IP address', 'distinct IP addresses') + ' in the last 30 days'
+      : total ? 'Earlier views are included in your totals. No individual visits are available for the last 30 days.' : 'No views recorded yet.';
+    if (rows.length) {
+      const scroll = element('div', 'history-scroll');
+      scroll.tabIndex = 0;
+      const table = element('table', 'history-table');
+      table.setAttribute('aria-label', 'Page views, newest first');
+      const header = table.createTHead().insertRow();
+      for (const label of ['Date', 'UK time', 'IP address']) {
+        const th = element('th', '', label);
+        th.scope = 'col';
+        header.append(th);
+      }
+      const list = table.createTBody();
+      const more = element('button', 'view-history-link', 'Show more views');
+      more.type = 'button';
+      let offset = 0;
+      function nextPage() {
+        for (const { at, ip } of rows.slice(offset, offset + 50)) {
+          const date = new Date(at);
+          const row = list.insertRow();
+          row.insertCell().textContent = historyDate.format(date);
+          row.insertCell().textContent = historyTime.format(date);
+          row.insertCell().textContent = ip || 'Unavailable';
+        }
+        offset += 50;
+        more.hidden = offset >= rows.length;
+      }
+      more.onclick = nextPage;
+      nextPage();
+      scroll.append(table);
+      body.append(scroll, more);
+      body.append(element('p', 'history-note', 'People can share an IP address or use several. Refreshing a page counts as another view.'));
+    }
+    if (days.length) {
+      const daily = element('details', 'history-days');
+      daily.open = !rows.length;
+      daily.append(element('summary', '', 'Daily totals for the last 90 days'));
+      for (const { day, views } of days) {
+        const line = element('div', '');
+        line.append(element('span', '', historyDate.format(new Date(day + 'T12:00:00Z'))), element('strong', '', count(views, 'view', 'views')));
+        daily.append(line);
+      }
+      body.append(daily);
+    }
+    if (total > rows.length) body.append(element('p', 'history-note', 'Individual records start with the history update and expire after 30 days. Older views still count towards your totals.'));
+  } catch (error) {
+    if (version !== historyRequest || !historyDialog.open) return;
+    status.textContent = 'Could not load this history. ' + error.message;
+    const retry = element('button', 'button light', 'Try again');
+    retry.onclick = () => showDemoHistory(demo);
+    body.replaceChildren(retry);
+  }
+}
 function render() {
   const grid = $('demos'); grid.replaceChildren(); $('count').textContent = demos.length;
   const query = $('search').value.toLowerCase();
@@ -54,7 +130,12 @@ function render() {
     const metric = (label, value) => { const item = element('div', ''); item.append(element('strong', '', Number(value || 0).toLocaleString('en-GB')), element('span', '', label)); return item; };
     metrics.append(metric('Page views', stats.views), metric('Today', stats.today), metric('Last 7 days', stats.last7Days));
     const lastViewed = stats.lastViewed ? new Date(stats.lastViewed).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UK time' : 'No recorded views yet';
-    body.append(metrics, element('p', 'demo-last-viewed', stats.lastViewed ? 'Last viewed ' + lastViewed : lastViewed));
+    const historyButton = element('button', 'view-history-link', 'View history');
+    historyButton.type = 'button';
+    historyButton.setAttribute('aria-haspopup', 'dialog');
+    historyButton.setAttribute('aria-label', 'View history for ' + demo.name);
+    historyButton.onclick = () => showDemoHistory(demo);
+    body.append(metrics, historyButton, element('p', 'demo-last-viewed', stats.lastViewed ? 'Last viewed ' + lastViewed : lastViewed));
     const actions = element('div', 'card-actions');
     const preview = element('a', 'button light', 'View demo'); preview.href = demo.url; preview.target = '_blank'; preview.rel = 'noopener noreferrer';
     const copy = element('button', 'button dark', 'Copy link'); copy.onclick = async () => {
