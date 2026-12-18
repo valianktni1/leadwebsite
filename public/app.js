@@ -311,8 +311,9 @@ async function openEmailComposer({ lead, demo, followup=false }) {
       demoSelectors.forEach((select,i)=>select.value=picks[i]||'');
     }
     updateEmailLinks();
-    $('email-sender').textContent = settings.passwordSaved ? `Sending from ${settings.fromEmail}` : 'Save your SMTP settings using Email settings before sending.';
-    $('send-email').disabled = !settings.passwordSaved;
+    $('compose-profile').replaceChildren(...settings.profiles.map(s=>new Option(s.fromEmail,s.id)));
+    $('email-sender').textContent = settings.profiles.length ? '' : 'Save a sender in Email settings first.';
+    $('send-email').disabled = !settings.profiles.length;
   } catch (error) {
     if (version === composerVersion) { $('email-error').textContent = error.message; $('email-error').hidden = false; }
   }
@@ -389,42 +390,53 @@ $('logout').onclick = async () => { try { await request('/api/auth/logout', {});
 $('close-smtp').onclick = () => $('smtp-dialog').close();
 $('email-dialog').oncancel = event => { if ($('close-email').disabled) event.preventDefault(); };
 $('close-email').onclick = () => $('email-dialog').close();
-$('email-settings').onclick = async () => {
-  $('smtp-dialog').showModal(); $('smtp-error').hidden = true; $('smtp-status').textContent = 'Loading settings…';
+$('smtp-profile').onchange=()=>loadMailbox();
+$('email-settings').onclick = () => { $('smtp-profile').value='primary';loadMailbox() };
+async function loadMailbox(){
+  if(!$('smtp-dialog').open)$('smtp-dialog').showModal(); $('smtp-profile').disabled=true; $('smtp-error').hidden = true; $('smtp-status').textContent = 'Loading settings…';
   $('save-smtp').disabled = true; $('test-smtp').disabled = true;
   try {
-    const settings = await request('/api/settings/smtp');
+    const info = await request('/api/settings/smtp');
+    const selected=$('smtp-profile').value;
+    for(const el of $('smtp-profile').options){
+      const s=info.profiles.find(p=>p.id===el.value);
+      el.textContent=(el.value==='primary'?'Main':'Second')+' · '+(s?.fromEmail||'Add sender');
+    }
+    const empty=selected==='second'?{fromEmail:'admin@ivorydigital.uk',username:'admin@ivorydigital.uk',host:'smtp.hostinger.com',port:465,security:'tls'}:{};
+    const settings = {adminEmail:info.adminEmail,...(info.profiles.find(p=>p.id===selected)||empty)};
     $('smtp-name').value = settings.fromName || 'Ivory Digital'; $('smtp-email').value = settings.fromEmail || settings.adminEmail;
     $('smtp-host').value = settings.host || ''; $('smtp-port').value = settings.port || 587; $('smtp-security').value = settings.security || 'starttls';
     $('smtp-user').value = settings.username || ''; $('smtp-password').value = ''; $('smtp-password').required = !settings.passwordSaved;
     $('smtp-password-help').textContent = settings.passwordSaved ? 'Password saved securely. Leave blank to keep it, or enter a replacement.' : 'Your password is encrypted before it is saved.';
     $('test-recipient').textContent = `The test email will go to your admin address: ${settings.adminEmail}`;
-    $('smtp-status').textContent = settings.passwordSaved ? `Saved sender: ${settings.fromEmail}. Test emails and demo emails will use this address.` : 'Save your settings before sending a test email.';
+    $('smtp-status').textContent = settings.passwordSaved ? `Saved sender: ${settings.fromEmail}. Select this sender when composing an email.` : 'Save your settings before sending a test email.';
     $('save-smtp').disabled = false; $('test-smtp').disabled = !settings.passwordSaved;
-  } catch (error) { $('smtp-error').textContent = error.message; $('smtp-error').hidden = false; }
+  } catch (error) { $('smtp-error').textContent = error.message; $('smtp-error').hidden = false; } finally { $('smtp-profile').disabled=false; }
 };
+$('smtp-dialog').addEventListener('close',()=>{$('smtp-password').value='';window.dispatchEvent(new Event('senders-updated'));});
 for (const input of $('smtp-form').querySelectorAll('input,select')) input.addEventListener('input', () => { $('test-smtp').disabled = true; $('smtp-status').textContent = 'Save your changes before sending a test email.'; });
 $('smtp-security').onchange = () => { $('smtp-port').value = $('smtp-security').value === 'tls' ? 465 : 587; };
 $('smtp-form').onsubmit = async event => {
-  event.preventDefault(); $('smtp-error').hidden = true; $('save-smtp').disabled = true;
+  event.preventDefault(); $('smtp-error').hidden = true; $('smtp-profile').disabled=true; $('save-smtp').disabled = true;
   try {
-    const saved = await request('/api/settings/smtp', { host: $('smtp-host').value.trim(), port: Number($('smtp-port').value), security: $('smtp-security').value, fromName: $('smtp-name').value, fromEmail: $('smtp-email').value.trim(), username: $('smtp-user').value.trim(), password: $('smtp-password').value });
+    const saved = await request('/api/settings/smtp', { profile:$('smtp-profile').value,host: $('smtp-host').value.trim(), port: Number($('smtp-port').value), security: $('smtp-security').value, fromName: $('smtp-name').value, fromEmail: $('smtp-email').value.trim(), username: $('smtp-user').value.trim(), password: $('smtp-password').value });
+    $('smtp-profile').selectedOptions[0].textContent=($('smtp-profile').value==='primary'?'Main':'Second')+' · '+saved.fromEmail;
     $('smtp-password').value = ''; $('smtp-password').required = false;
     $('smtp-password-help').textContent = 'Password saved securely. Leave blank to keep it, or enter a replacement.';
     $('smtp-status').textContent = `Email settings saved. Sending from: ${saved.fromEmail}`; $('test-smtp').disabled = false;
   } catch (error) { $('smtp-error').textContent = error.message; $('smtp-error').hidden = false; }
-  finally { $('save-smtp').disabled = false; }
+  finally { $('smtp-profile').disabled=false; $('save-smtp').disabled = false; }
 };
 $('test-smtp').onclick = async () => {
   $('smtp-error').hidden = true; $('test-smtp').disabled = true; $('save-smtp').disabled = true; $('smtp-status').textContent = 'Sending your test email…';
-  try { const result = await request('/api/email/test', {}); $('smtp-status').textContent = result.message; }
+  try { const result = await request('/api/email/test', {profile:$('smtp-profile').value}); $('smtp-status').textContent = result.message; }
   catch (error) { $('smtp-status').textContent = ''; $('smtp-error').textContent = error.message; $('smtp-error').hidden = false; }
   finally { $('test-smtp').disabled = false; $('save-smtp').disabled = false; }
 };
 $('email-form').onsubmit = async event => {
   event.preventDefault(); if ($('send-email').disabled) return; $('close-email').disabled = true; $('send-email').disabled = true; $('send-email').textContent = 'Sending…'; $('email-error').hidden = true;
   try {
-    const result = await request('/api/email/send', { leadId:emailLeadId, crmId:emailCrmId, slugs: selectedDemoSlugs(), to: $('email-to').value.trim(), subject: $('email-subject').value, message: $('email-message').value });
+    const result = await request('/api/email/send', { profile:$('compose-profile').value,leadId:emailLeadId, crmId:emailCrmId, slugs: selectedDemoSlugs(), to: $('email-to').value.trim(), subject: $('email-subject').value, message: $('email-message').value });
     $('email-dialog').close(); $('email-form').reset(); showNotice(result.message); window.dispatchEvent(new Event("lead-updated"));
   } catch (error) { $('email-error').textContent = error.message; $('email-error').hidden = false; }
   finally { $('close-email').disabled = false; $('send-email').disabled = false; $('send-email').textContent = 'Send email'; }

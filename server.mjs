@@ -1,4 +1,5 @@
 import { openDemoStorage } from './lib/demo-storage.mjs';
+import { openOutreach } from './lib/outreach.mjs';
 import { openCRM } from './lib/crm.mjs';
 import { designQueue } from './lib/design-queue.mjs';
 import { createCalculator } from './lib/calculator.mjs';
@@ -31,10 +32,10 @@ export async function createApp(options = {}) {
     try { const real = await fs.realpath(path.join(data, slug, 'index.html')); return slugOK(slug) && inside(path.join(dataReal, slug), real); } catch { return false; }
   });
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
-  let crm;
-  const account = await createAccountStore({ getCRM:()=>crm, prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
+  let crm, outreach;
+  const account = await createAccountStore({ getCRM:()=>crm, suppressed:email=>outreach?.excluded(email), prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
   const calculator = await createCalculator({ configDir, demoExists });
-  const demoAnalytics = await createDemoAnalytics({ configDir });
+  const demoAnalytics = await createDemoAnalytics({ configDir, onVisit:(slug,code)=>outreach.visit(slug,code) });
   let calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
   const calculatorHash = createHash('sha256');
   for (const file of ['public/calculator.js', 'public/calculator.css', 'lib/calculator-math.mjs']) calculatorHash.update(await fs.readFile(path.join(ROOT, file)));
@@ -42,6 +43,7 @@ export async function createApp(options = {}) {
   const embedVersion = createHash('sha256').update(await fs.readFile(path.join(ROOT, 'public/calculator-embed.js'))).digest('hex').slice(0, 16);
   const leads=await createLeadService({configDir,getToken:account.getApifyToken,apify:options.apifyClient,inspect:options.inspectWebsite});
   crm=openCRM(configDir);
+  outreach=openOutreach({configDir,publicURL,crm,account,demoExists,inbox:options.inbox,clock:options.clock,manual:options.manual});
   const deleted = path.join(configDir, 'deleted-demos');
   await fs.mkdir(deleted, { recursive: true, mode: 0o700 });
   // Finish removing a detached folder if the process stopped during deletion.
@@ -108,7 +110,7 @@ export async function createApp(options = {}) {
     (await fs.open(filename)).createReadStream().on('error', () => res.destroy()).pipe(res);
   }
   let adminPage = await fs.readFile(path.join(ROOT, 'public/admin.html'), 'utf8');
-  for (const script of ['style.css', 'app.js', 'leads.js', 'calculator-admin.js', 'crm.css', 'crm.js']) {
+  for (const script of ['outreach.js','outreach.css','style.css', 'app.js', 'leads.js', 'calculator-admin.js', 'crm.css', 'crm.js']) {
     const bytes = await fs.readFile(path.join(ROOT, 'public', script));
     const version = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
     adminPage = adminPage.replace('{{' + script + '}}', version);
@@ -122,6 +124,7 @@ export async function createApp(options = {}) {
       const pathname = decodeURIComponent(url.pathname);
       if (pathname === '/healthz') return json(res, 200, { status: 'ok' });
       if (pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /\n'); }
+      if (pathname.startsWith('/demo-analytics/mail/')) return await outreach.publicRequest(req,res,pathname,account.authenticated(req));
       if (pathname === '/demo-analytics/event') return await demoAnalytics.event(req, res, json, account.authenticated(req));
       if (pathname === '/demo-analytics/view.js') {
         if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Use GET.' });
@@ -155,8 +158,9 @@ export async function createApp(options = {}) {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           return res.end(req.method === 'HEAD' ? undefined : adminPage);
         }
-        if (['/admin/crm.css','/admin/crm.js','/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
+        if (['/admin/outreach.js','/admin/outreach.css','/admin/crm.css','/admin/crm.js','/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
         if (!account.authenticated(req)) return json(res, 401, { error: 'Please sign in to manage your demos.' });
+        if (pathname === '/api/outreach') return await outreach.api(req,res,json);
         const history = /^\/api\/demos\/([a-z0-9-]+)\/history$/.exec(pathname);
         if (history) {
           if (req.method !== 'GET') return json(res, 405, { error: 'Use GET.' });
@@ -283,7 +287,8 @@ export async function createApp(options = {}) {
       else res.destroy();
     }
   });
-  server.on('close',()=>{demoAnalytics.close();crm.close();leads.close().catch(()=>{});});
+  server.on('close',()=>{outreach.close();demoAnalytics.close();crm.close();leads.close().catch(()=>{});});
+  if(options.manual)server.outreach=outreach;
   return server;
 }
 

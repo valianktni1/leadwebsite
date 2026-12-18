@@ -212,3 +212,18 @@ sudo docker compose build --no-cache && sudo docker compose up -d
 ```
 
 This retains the existing persistent demo and configuration mounts.
+
+## Email campaigns
+
+Open **Campaigns → Emails** for outbound email or **Lead searches** for the existing prospecting tools. The legacy SMTP profile remains the main sender. Use **Email settings → Second** to add a separate mailbox and test it yourself. For Hostinger, use the full mailbox login and its SMTP password. The encrypted profiles share the original private settings and key files.
+
+1. Choose **New email campaign**. Paste addresses or import a CSV with Business, Email and optional Name. The park shortlist's Park and Public email columns also work. Invalid addresses and duplicates are counted before import. Only eligible recipients are scheduled.
+2. Add a subject and message. Use `{{business}}` and `{{name}}` for personalisation. Save reusable wording with **Save template**. Add website and app links using the selectors.
+3. Review recipients and their messages, grant the appropriate permission confirmations and set a UK start time. A blank start time means start on approval. The server runs the queue when the browser is closed. Pausing or cancelling cannot recall a message already submitted. Follow-ups are reminders, with no automatic repeat emails.
+4. A sent status records SMTP acceptance. If an attempt is uncertain, check the provider and Sent folder before deciding on a separate manual send. Studio skips uncertain rows. Monitor provider limits and review consent for the entire list.
+
+**Tracking** is optional and off by default. Only enable it with permission for both email and demo measurement. The estimated opens figure counts recipients with an image request, including possible privacy proxies and security scanners. Image blocking can hide genuine opens. Demo views are visible page loads on a tagged link, including forwards. They do not prove identity or measure browsing inside the demo. No email address is placed in a public URL. Tracking events expire after 30 days. The existing general demo history is independent.
+
+**Reply checks** use the matching Hostinger profile with read-only IMAP. The worker checks recent messages in Inbox and available Junk, Trash and Archive folders every five minutes. It reads up to the latest 500 headers per folder in the sync window and inspects matching mail for campaigns from the last 30 days. Only events are saved. Automatic matching can miss aliases, unusual failure formats, or free-text opt-outs. Check replies manually and add missed opt-outs in **Exclusions**. The unsubscribe link requires a confirming POST, including standard one-click mailbox requests. Exclusions cover both Studio senders, including the single-email composer. Sending separately in webmail bypasses Studio exclusions and tracking.
+
+**Storage and upgrades**. Keep a single service instance with a persistent, private CONFIG_DIR. Back up outreach.sqlite alongside the CRM, settings.json and mail.key. Use a consistent SQLite backup or a stopped service. Keep recipient data and any private history import outside the repository. Imports are historical only. Deploying this code does not authorise sending a new campaign. Run `npm ci --ignore-scripts` and `node --test` to test with simulated transports.

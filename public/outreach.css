@@ -1,0 +1,472 @@
+#om {
+  --night: #182f49;
+  --grey: #5d6b7e;
+  --border: #dbe1e7;
+  --blue: #244d85;
+  --pale: #f0f4fa;
+  min-width: 0;
+  color: var(--night);
+  font-size: 15px;
+  line-height: 1.5;
+}
+#om [hidden],
+#om-search[hidden] {
+  display: none !important;
+}
+#om h1,
+#om h2,
+#om h3,
+#om p {
+  margin: 0;
+  max-width: none;
+  line-height: 1.35;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#om h1 {
+  font-size: clamp(35px, 4vw, 48px);
+  letter-spacing: -1.8px;
+  font-weight: 660;
+}
+#om h2 {
+  font-size: 24px;
+  letter-spacing: -0.7px;
+}
+#om h3 {
+  font-size: 19px;
+  letter-spacing: -0.4px;
+}
+#om :is(.oh, .obar, .ocontrols, .orow) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+#om .oh p,
+#om .osub,
+#om small {
+  font-size: 14px;
+  color: var(--grey);
+  display: block;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#om .oh p {
+  font-size: 16px;
+  margin: 4px 0;
+}
+#om .obar {
+  margin: 24px 0 14px;
+}
+#om .ocontrols {
+  gap: 9px;
+  justify-content: flex-start;
+  font-size: 14px;
+}
+#om .ocontrols select {
+  width: auto;
+  flex: 1;
+  min-width: 140px;
+}
+#om .ob,
+#om-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border: 1px solid #cbd5df;
+  border-radius: 9px;
+  color: var(--night);
+  font-size: 14px;
+  font-weight: 620;
+  min-height: 43px;
+  line-height: 1.3;
+  padding: 11px 16px;
+  text-align: center;
+  transition: background 0.15s;
+}
+#om .ob.primary {
+  background: var(--night);
+  border-color: var(--night);
+  color: white;
+  padding-inline: 21px;
+}
+#om .ob:hover {
+  background: var(--pale);
+}
+#om .ob.primary:hover {
+  background: var(--blue);
+}
+#om .ob.plain {
+  border: none;
+  padding: 4px 0;
+  color: var(--blue);
+  background: none;
+  min-height: 32px;
+}
+#om .plain:before {
+  content: '‹';
+  margin-right: 7px;
+  font-size: 22px;
+}
+#om-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 27px 0 25px;
+  border-bottom: 1px solid var(--border);
+}
+#om-tabs button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--grey);
+  background: transparent;
+  padding: 12px 15px;
+}
+#om-tabs button[aria-pressed='true'] {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+#om :is(.okpi, .ogrid, .oedit) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+#om .oedit {
+  grid-template-columns: 0.92fr 1.08fr;
+  align-items: start;
+}
+#om .okpi {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  gap: 0;
+  padding: 20px 0;
+  margin: 20px 0;
+}
+#om .okpi > div {
+  padding: 0 24px;
+  border-right: 1px solid var(--border);
+}
+#om .okpi > div:last-child {
+  border: 0;
+}
+#om .okpi strong {
+  display: block;
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 570;
+  margin-top: 6px;
+  letter-spacing: -1.4px;
+  font-variant-numeric: tabular-nums;
+}
+#om .obox {
+  border: 1px solid var(--border);
+  background: white;
+  border-radius: 15px;
+  margin: 15px 0;
+  overflow: hidden;
+}
+#om section.obox,
+#om .obox > p {
+  padding: 22px;
+}
+#om .oempty {
+  text-align: center;
+  padding: 44px 20px;
+}
+#om .oempty p {
+  margin: 10px 0 20px;
+  color: var(--grey);
+}
+#om .orow {
+  background: white;
+  border: none;
+  border-top: 1px solid #e9eef3;
+  padding: 18px 22px;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: inherit;
+}
+#om .orow:first-child {
+  border-top: none;
+}
+#om button.orow:hover {
+  background: #f7f9fd;
+}
+#om .orow strong,
+#om .orow small {
+  display: block;
+}
+#om .orow strong {
+  font-weight: 640;
+  font-size: 16px;
+}
+#om .orow small {
+  font-size: 13px;
+  margin-top: 3px;
+}
+#om .olist,
+#om .operson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 114px 16px;
+}
+#om .operson {
+  grid-template-columns: minmax(0, 1fr) 145px 136px 155px 16px;
+  font-size: 14px;
+}
+#om .ocaptions {
+  font-size: 13px;
+  color: var(--grey);
+  background: #f8fafd;
+  padding-block: 12px;
+}
+#om .ocaptions + #o-rows > .orow:first-child {
+  border-top: 1px solid var(--border);
+}
+#om .ot {
+  display: inline-block;
+  width: fit-content;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 5px 9px;
+  background: #edf1f5;
+  color: #475977;
+}
+#om :is(.scheduled, .sent, .reply, .complete) {
+  background: #e4efff;
+  color: #1a518a;
+}
+#om :is(.unsubscribed, .excluded, .bounced, .rejected, .bad) {
+  background: #fff0ef;
+  color: #943628;
+}
+#om :is(.paused, .uncertain, .ocaution) {
+  color: #804811;
+  background: #fff1d9;
+}
+#om label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--night);
+  margin: 17px 0 7px;
+}
+#om :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #cbd4df;
+  background: white;
+  color: var(--night);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.45;
+  border-radius: 8px;
+  margin: 6px 0 0;
+  padding: 10px 11px;
+  height: auto;
+  box-sizing: border-box;
+}
+#om input[type='file'] {
+  font-size: 14px;
+}
+#om textarea {
+  resize: vertical;
+}
+#om input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin: 2px 0;
+  accent-color: var(--blue);
+}
+#om label.otick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+#om .obar :is(input, select),
+#o-block input {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+}
+#om section h3 {
+  margin-bottom: 16px;
+}
+#om .ocaution,
+#om-msg,
+#om-alert {
+  margin: 14px 0;
+  padding: 13px 16px;
+  background: #e1edff;
+  border-radius: 9px;
+}
+#om-dialog {
+  width: min(650px, 94vw);
+  max-height: 90dvh;
+  border-radius: 16px;
+  padding: 0;
+  color: var(--night);
+}
+#om-dialog-body {
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+#om-dialog .obar {
+  margin: 0 0 16px;
+}
+#om .opreview {
+  background: #f7f9fc;
+  padding: 21px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 18px 0;
+  white-space: pre-wrap;
+}
+#om .opreview h3,
+#om .opreview p {
+  margin: 10px 0 16px;
+  line-height: 1.52;
+}
+#om input:disabled {
+  background: #edf1f6;
+  color: #637382;
+}
+#om .olink {
+  color: var(--blue);
+}
+#om .otime {
+  padding: 0;
+  list-style: none;
+}
+#om .otime li {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+}
+#om #o-submit {
+  width: 100%;
+  margin-top: 15px;
+}
+@media (max-width: 900px) {
+  #om .oedit {
+    display: block;
+  }
+  #om .olist,
+  #om .operson {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 16px;
+    padding: 16px;
+  }
+  #om .olist .ot {
+    grid-area: 1/2;
+  }
+  #om .ocaptions,
+  #om .olist > span:last-child,
+  #om .operson > span:last-child {
+    display: none;
+  }
+  #om .olist > span:nth-child(2),
+  #om .operson > span:nth-child(n + 3) {
+    font-size: 13px;
+    color: var(--grey);
+  }
+  #om .operson > span:nth-child(4) {
+    text-align: right;
+  }
+  #om .ot {
+    justify-self: end;
+  }
+  #om .okpi > div {
+    padding: 0 16px;
+  }
+}
+@media (max-width: 620px) {
+  #campaign-panel {
+    padding-top: 22px;
+  }
+  #om .oh {
+    gap: 14px;
+  }
+  #om .oh .ob,
+  #om .obar :is(input, select),
+  #o-block input {
+    width: 100%;
+  }
+  #om-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    gap: 4px;
+    padding: 4px;
+    background: white;
+    margin: 22px 0 18px;
+  }
+  #om-tabs button {
+    padding: 7px 4px;
+    font-size: 13px;
+    border: none;
+    border-radius: 6px;
+    min-height: 40px;
+  }
+  #om-tabs button[aria-pressed='true'] {
+    background: var(--pale);
+  }
+  #om .okpi {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 19px;
+    padding: 16px 0;
+  }
+  #om .okpi > div:nth-child(2) {
+    border: none;
+  }
+  #om .okpi strong {
+    font-size: 28px;
+  }
+  #om .obar {
+    gap: 10px;
+    margin-top: 17px;
+  }
+  #om .obar h2 {
+    font-size: 21px;
+  }
+  #om .ogrid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  #om section.obox,
+  #om-dialog-body {
+    padding: 16px;
+  }
+  #om small {
+    font-size: 13px;
+  }
+  #om .ob {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+  #om .operson > span:nth-child(n + 3):empty {
+    display: none;
+  }
+  #om .ocontrols {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #om .orow small {
+    font-size: 12px;
+  }
+}

@@ -17,14 +17,14 @@ export async function readJSON(req, max = 100_000) {
   catch { throw new RequestError(400, 'Invalid request data.'); }
 }
 
-export async function createAccountStore({ getCRM, configDir, publicURL, mailTransport, saveSentCopy = saveHostingerSentCopy, prepareLead, recordMail, demoExists, apifyToken, apifyClient=createApifyClient() }) {
+export async function createAccountStore({ getCRM, suppressed = () => false, configDir, publicURL, mailTransport, saveSentCopy = saveHostingerSentCopy, prepareLead, recordMail, demoExists, apifyToken, apifyClient=createApifyClient() }) {
   await fs.mkdir(configDir, { recursive: true, mode: 0o700 });
   const statePath = path.join(configDir, 'settings.json'), keyPath = path.join(configDir, 'mail.key');
   let state = {};
   try { state = JSON.parse(await fs.readFile(statePath, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   let key;
   try { key = await fs.readFile(keyPath); } catch (e) {
-    if (e.code !== 'ENOENT' || state.smtp?.secret) throw e;
+    if (e.code !== 'ENOENT' || state.smtp?.secret || state.smtp2?.secret) throw e;
     key = randomBytes(32); await fs.writeFile(keyPath, key, { mode: 0o600, flag: 'wx' });
   }
   if (key.length !== 32) throw new Error('Invalid mail encryption key. Restore the config backup.');
@@ -68,7 +68,44 @@ export async function createAccountStore({ getCRM, configDir, publicURL, mailTra
     if (!settings) throw new RequestError(400, 'Save your SMTP settings first.');
     return (mailTransport || nodemailer.createTransport)({ host: settings.host, port: settings.port, secure: settings.security === 'tls', requireTLS: settings.security === 'starttls', auth: { user: settings.username, pass: decrypt(settings.secret) }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000, dnsTimeout: 15000, disableFileAccess: true, disableUrlAccess: true, logger: false, debug: false });
   }
+  function profile(id='primary') {
+    if (!['primary','second'].includes(id)) throw new RequestError(400,'Choose a saved sender.');
+    return id==='second' ? state.smtp2 : state.smtp;
+  }
+  function senders() {
+    return ['primary','second'].flatMap(id=>{
+      const settings=profile(id);
+      if (!settings) return [];
+      const {secret,...safe}=settings;
+      return [{...safe,id,passwordSaved:!!secret}];
+    });
+  }
+  function mailbox(id) {
+    const s=profile(id);
+    if(!s || !usesHostingerMailbox(s.host)) return null;
+    return {user:s.username,pass:decrypt(s.secret)};
+  }
+  async function deliver(id, expected, envelope, onAccepted){
+    const s=profile(id);
+    if (!s || expected!==s.fromEmail) throw new RequestError(409,'Sender changed. Review the campaign.');
+    const sender={name:s.fromName,address:s.fromEmail};
+    const {allowed,...fields}=envelope;
+    const mail={...fields,from:sender,replyTo:sender,to:{address:envelope.to},
+      envelope:{from:s.fromEmail,to:[envelope.to]},disableFileAccess:true,disableUrlAccess:true};
+    const auth=mailbox(id);
+    const archive=await nodemailer.createTransport({streamTransport:true,buffer:true,newline:'windows'}).sendMail(mail);
+    const transport=smtp(s);
+    try{
+      if(!allowed() || suppressed(envelope.to) || getCRM()?.blocked(envelope.to)) return 'skipped';
+      const reply=await transport.sendMail({raw:archive.message,envelope:mail.envelope,messageId:archive.messageId});
+      if(reply.rejected?.length)throw new Error('Rejected by provider');
+      onAccepted(archive.messageId);
+    }finally{transport.close?.()}
+    if(!auth)return 'external';
+    try{await saveSentCopy(auth,archive.message);return 'saved'}catch{return 'unconfirmed'}
+  }
   return {
+    senders, mailbox, deliver,
     hasAccount: () => Boolean(state.admin), authenticated, getApifyToken,
     async handle(req, res, pathname, json) {
       if (pathname === '/api/auth/status' && req.method === 'GET') { json(res, 200, { needsSetup: !state.admin, authenticated: authenticated(req), email: authenticated(req) ? state.admin.email : undefined }); return true; }
@@ -105,20 +142,23 @@ export async function createAccountStore({ getCRM, configDir, publicURL, mailTra
       }
       if (pathname === '/api/settings/smtp' && req.method === 'GET') {
         const { secret, ...settings } = state.smtp || {};
-        json(res, 200, { ...settings, passwordSaved: Boolean(secret), adminEmail: state.admin.email }); return true;
+        json(res, 200, { ...settings, profiles:senders(), passwordSaved: Boolean(secret), adminEmail: state.admin.email }); return true;
       }
       if (pathname === '/api/settings/smtp' && req.method === 'POST') {
         const body = await readJSON(req);
         if (typeof body.host !== 'string' || !/^[a-zA-Z0-9.-]{1,253}$/.test(body.host) || !Number.isInteger(body.port) || body.port < 1 || body.port > 65535 || !['tls', 'starttls'].includes(body.security) || !emailOK(body.fromEmail) || typeof body.fromName !== 'string' || body.fromName.length > 120 || /[\r\n]/.test(body.fromName) || typeof body.username !== 'string' || !body.username.trim() || body.username.length > 254 || /[\r\n]/.test(body.username) || (body.password !== undefined && (typeof body.password !== 'string' || body.password.length > 2048))) throw new RequestError(400, 'Check your SMTP server, port, sender email and login details.');
-        const changedIdentity = state.smtp && (body.host !== state.smtp.host || body.username !== state.smtp.username);
-        if ((!state.smtp?.secret || changedIdentity) && !body.password) throw new RequestError(400, 'Enter the SMTP password for this mail server and username.');
-        await save({ smtp: { host: body.host, port: body.port, security: body.security, fromEmail: body.fromEmail.trim(), fromName: body.fromName.trim(), username: body.username.trim(), secret: body.password ? encrypt(body.password) : state.smtp.secret } });
-        json(res, 200, { ok: true, fromEmail: state.smtp.fromEmail }); return true;
+        const previous=profile(body.profile);
+        const changedIdentity = previous && (body.host !== previous.host || body.username !== previous.username);
+        if(senders().some(p=>p.id!==(body.profile??'primary') && p.fromEmail.toLowerCase()===body.fromEmail.trim().toLowerCase()))
+          throw new RequestError(400,'That sender is already saved in the other slot.');
+        if ((!previous?.secret || changedIdentity) && !body.password) throw new RequestError(400, 'Enter the SMTP password for this mail server and username.');
+        await save({ [body.profile==='second'?'smtp2':'smtp']: { host: body.host, port: body.port, security: body.security, fromEmail: body.fromEmail.trim(), fromName: body.fromName.trim(), username: body.username.trim(), secret: body.password ? encrypt(body.password) : previous.secret } });
+        json(res, 200, { ok: true, fromEmail: profile(body.profile).fromEmail }); return true;
       }
       if (['/api/email/test', '/api/email/send'].includes(pathname) && req.method === 'POST') {
         const body = await readJSON(req);
         // Keep credentials and message identity together even if settings change mid-send.
-        const settings = state.smtp;
+        const settings = profile(body.profile);
         if (!settings) throw new RequestError(400, 'Save your SMTP settings first.');
         let to, subject, text;
         if (pathname.endsWith('/test')) { to = state.admin.email; subject = 'Your Ivory Digital email settings are working'; text = `This test email was sent by your website demo studio.\n\nSender: ${settings.fromEmail}\nSMTP server: ${settings.host}\nWebsite: ${publicURL}\n\nThe visible From, Reply-To and SMTP envelope sender are set to the sender address above.`; }
@@ -138,8 +178,9 @@ export async function createAccountStore({ getCRM, configDir, publicURL, mailTra
           if (links.length) text += `\n\n${links.length === 1 ? 'Website example' : 'Website examples'}:\n${links.join('\n')}`;
         }
         const leadId=pathname.endsWith('/send') && body.leadId;
-        if(pathname.endsWith('/send') && getCRM?.()?.blocked(to.trim(),leadId||body.crmId))throw new RequestError(409,'This contact is marked Do not contact in CRM.');
+        if(pathname.endsWith('/send') && (getCRM?.()?.blocked(to.trim(),leadId||body.crmId)||suppressed(to)))throw new RequestError(409,'This contact is marked Do not contact in CRM.');
         if(leadId)await prepareLead(leadId);
+        if(leadId && (suppressed(to)||getCRM?.()?.blocked(to.trim(),leadId)))throw new RequestError(409,'This address is excluded.');
         const transport = smtp(settings);
         let receipt, archive;
         try {
