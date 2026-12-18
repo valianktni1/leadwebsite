@@ -78,7 +78,12 @@ export async function createApp(options = {}) {
       const tracker = req ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
       const calculatorScript = calculator.embedded(slug) ? `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>` : '';
       const walkthroughScript = slug === 'appointmentdemo' && path.basename(filename) === 'index.html' ? '<script src="/bridal-walkthrough/watch.js?v=1"></script>' : '';
-      const scripts = tracker + calculatorScript + walkthroughScript;
+      // Only forward a shared campaign code to the public bridal trial link.
+      // No visitor ID, outreach token, arbitrary URL or analytics history is forwarded.
+      const code = walkthroughScript && req && new URL(req.url, 'http://localhost').searchParams.get('ivc');
+      const referral = /^[0-9a-f]{20}$/.test(code || '') && code.length === 20
+        ? `<script>document.querySelectorAll('a[href="https://bridebook.ivorydigital.uk/signup"]').forEach(a=>{a.href='https://bridebook.ivorydigital.uk/signup?ivc=${code}'})</script>` : '';
+      const scripts = tracker + calculatorScript + walkthroughScript + referral;
       // Signed per-document tokens and preview exclusions must never be shared from cache.
       headers['Cache-Control'] = 'no-store';
       if (scripts) {
