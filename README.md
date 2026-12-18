@@ -148,7 +148,9 @@ Use relative links (`./assets/style.css`, `./about.html`), because `/assets/styl
 
 ## Update, remove and back up
 
-Choose **Edit** on a demo card to publish a replacement at the current URL. Select a self-contained HTML file or the entire updated site folder, then choose **Update demo**. The upload replaces all previous files, including subpages and assets. Anyone opening or refreshing the same link will see the new version. The studio retains the original creation date, analytics and associations with leads. If another edit has been published, refresh the collection and reopen Edit before trying again.
+Choose **Edit** on a demo card to correct its name. Leave the files alone and choose **Save name**. This changes the label in Studio and leaves the public website, link and view history intact. If you chose a file by mistake, select **Clear selection and keep current files** first.
+
+To replace the website at the same URL, select a self-contained HTML file or the entire updated site folder, then choose **Update demo**. The upload replaces all previous files, including subpages and assets. Anyone opening or refreshing the same link will see the new version. The studio retains the original creation date, analytics and associations with leads. If another edit has been published, refresh the collection and reopen Edit before trying again.
 
 The server prepares the complete site in a hidden staging folder and switches directories on the same dataset. On restart it recovers an interrupted switch before importing any seeds. Run one instance of the service per dataset. Keep snapshots for recovery of earlier versions.
 

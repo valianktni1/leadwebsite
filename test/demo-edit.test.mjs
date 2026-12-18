@@ -38,8 +38,30 @@ test('the studio can publish a new version at one link and keep the existing vis
     const url = (await first.json()).url;
     const token = (await get()).match(/data-view-token="([^"]+)"/)[1];
     assert.ok((await send('POST', '/demo-analytics/event', { token }, { Cookie: '', 'X-Forwarded-For': '203.0.113.3' })).ok);
-    const before = await current(), stats = await history();
+    const initial = await current(), stats = await history();
     assert.equal(stats.total, 1);
+    const rename = { name: '  Corrected spelling  ', revision: initial.revision };
+    const index = path.join(dataDir, 'example', 'index.html');
+    const homeBefore = await fs.stat(index);
+    assert.equal((await send('PATCH', dest, rename, { Cookie: '' })).status, 401);
+    assert.equal((await send('PATCH', dest, rename, { Origin: 'https://example.net' })).status, 403);
+    for (const bad of [{ name: '   ' }, { name: 'x'.repeat(161) }, { slug: 'new-link' }, { files: [] }]) {
+      assert.equal((await send('PATCH', dest, { ...rename, ...bad })).status, 400);
+    }
+    assert.equal((await send('PATCH', '/api/demos/unknown', rename)).status, 404);
+    const renamed = await send('PATCH', dest, rename);
+    assert.equal(renamed.status, 200);
+    assert.equal((await renamed.json()).url, url);
+    const before = await current();
+    assert.notEqual(before.revision, initial.revision);
+    assert.deepEqual(before, { ...initial, name: 'Corrected spelling', revision: before.revision });
+    assert.equal((await fs.stat(index)).ino, homeBefore.ino);
+    assert.equal((await fs.stat(index)).mtimeMs, homeBefore.mtimeMs);
+    assert.equal(await fs.readFile(index, 'utf8'), '<body>First</body>');
+    assert.equal(await (await fetch(base + '/example/old.jpg')).text(), 'old');
+    assert.deepEqual(await history(), stats);
+    assert.equal((await send('PATCH', dest, rename)).status, 409);
+    assert.equal((await send('PUT', dest, { ...original, revision: initial.revision })).status, 409);
     const update = { ...original, revision: before.revision, name: 'Revised name', files: [file('Revision 2.html', '<body>Second</body>')] };
     assert.equal((await send('PUT', dest, update, { Cookie: '' })).status, 401);
     assert.equal((await send('PUT', dest, update, { Origin: 'https://example.net' })).status, 403);
@@ -84,6 +106,30 @@ test('the studio can publish a new version at one link and keep the existing vis
   } finally {
     await new Promise(resolve => { app.close(resolve); app.closeAllConnections(); });
   }
+});
+
+test('name-only edits preserve existing metadata and recover cleanly after a failed write', async t => {
+  const root = await temp(t), dir = path.join(root, 'sample');
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(dir, 'index.html'), 'Page');
+  const file = path.join(dir, '.demo.json');
+  const storage = await openDemoStorage(root, slug => slug === 'sample');
+  const initial = await storage.describe('sample');
+  await storage.renameDemo('sample', 'First label', initial.revision);
+  const meta = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(meta.created, initial.created);
+  Object.assign(meta, { updated: '2026-01-01T00:00:00Z', custom: 7 });
+  await fs.writeFile(file, JSON.stringify(meta));
+  const current = await storage.describe('sample');
+  const stub = t.mock.method(fs, 'rename', async () => { throw new Error('Simulated write failure'); });
+  try { await assert.rejects(storage.renameDemo('sample', 'Correct', current.revision), /write failure/); }
+  finally { stub.mock.restore(); }
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), meta);
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['.demo.json', 'index.html']);
+  await storage.renameDemo('sample', 'Correct', current.revision);
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { ...meta, name: 'Correct' });
+  const reopened = await openDemoStorage(root, slug => slug === 'sample');
+  assert.equal((await reopened.describe('sample')).name, 'Correct');
 });
 
 test('manual sites retain their original date and a failed switch restores the previous site', async t => {

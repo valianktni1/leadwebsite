@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promises as fs } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { createAccountStore, RequestError } from './account.mjs';
+import { createAccountStore, readJSON, RequestError } from './account.mjs';
 import { createLeadService } from './lib/leads.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +26,7 @@ export async function createApp(options = {}) {
   const dataReal = await fs.realpath(data);
   const configDir = path.resolve(options.configDir || process.env.CONFIG_DIR || './config');
   if (inside(dataReal, configDir)) throw new Error('CONFIG_DIR must be outside the public demo dataset.');
-  const { withDemo, describe, publish } = await openDemoStorage(dataReal, slugOK);
+  const { withDemo, describe, publish, renameDemo } = await openDemoStorage(dataReal, slugOK);
   const demoExists = slug => withDemo(slug, async () => {
     try { const real = await fs.realpath(path.join(data, slug, 'index.html')); return slugOK(slug) && inside(path.join(dataReal, slug), real); } catch { return false; }
   });
@@ -184,6 +184,17 @@ export async function createApp(options = {}) {
           return json(res, 200, { demos, publicURL, analytics: { startedAt: analytics.startedAt, timezone: analytics.timezone, totals: analytics.totals } });
         }
         const target = /^\/api\/demos\/([a-z0-9-]+)$/.exec(pathname);
+        if (target && req.method === 'PATCH') {
+          const slug = target[1];
+          if (!slugOK(slug)) return json(res, 404, { error: 'Demo not found.' });
+          const body = await readJSON(req, 4096);
+          if (Object.keys(body).some(key => !['name', 'revision'].includes(key)))
+            return json(res, 400, { error: 'Only the demo name can be changed here.' });
+          if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 160)
+            return json(res, 400, { error: 'Enter a demo name of up to 160 characters.' });
+          await renameDemo(slug, body.name.trim(), body.revision);
+          return json(res, 200, { url: publicURL + '/' + slug + '/' });
+        }
         if (target && req.method === 'DELETE') {
           const slug = target[1];
           if (!slugOK(slug)) return json(res, 404, { error: 'Demo not found.' });

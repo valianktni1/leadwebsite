@@ -91,12 +91,12 @@
       <div><p class="eyebrow">Demo collection</p><h2 id="upload-title">Add a website demo</h2></div>
       <button type="button" class="close" id="close-dialog" aria-label="Close">×</button>
     </div>
-    <label>Company name<input id="company" required maxlength="160" placeholder="e.g. Willow & Stone Landscaping"></label>
+    <label><span id="company-label">Company name</span><input id="company" required maxlength="160" placeholder="e.g. Willow & Stone Landscaping"></label>
     <label id="slug-label">Website URL slug<input id="slug" required maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="willow-and-stone"><small id="url-preview"></small></label>
     <div id="edit-destination" hidden>
       <strong>Current link</strong>
       <a id="edit-link" target="_blank" rel="noopener noreferrer"></a>
-      <p>Your link and view history will stay the same.</p>
+      <p>Changing the name keeps the same link, files and view history.</p>
     </div>
     <div class="upload-box">
       <strong id="upload-prompt">Choose your demo</strong>
@@ -107,8 +107,9 @@
       </div>
       <label id="homepage-label" hidden>Homepage<select id="homepage"></select></label>
       <p id="file-summary" aria-live="polite">No files selected</p>
+      <button id="clear-upload" type="button" class="view-history-link" hidden>Clear selection and keep current files</button>
     </div>
-    <p class="help">Up to 50 MB. Put the homepage HTML file at the top level of the folder.</p>
+    <p class="help" id="upload-limit">Up to 50 MB. Put the homepage HTML file at the top level of the folder.</p>
     <p id="upload-error" role="alert" class="error" hidden></p>
     <button id="publish" class="button dark full" type="submit">Publish demo</button>
   </form>

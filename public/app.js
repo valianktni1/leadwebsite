@@ -10,6 +10,13 @@ const slugify = name => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u
 function showNotice(message) { $('notice').textContent = message; $('notice').hidden = false; }
 let editTarget = null;
 const uploadDialog = $('upload-dialog');
+function refreshUploadAction() {
+  const nameOnly = editTarget && !selected.length;
+  $('publish').textContent = nameOnly ? 'Save name' : editTarget ? 'Update demo' : 'Publish demo';
+  $('clear-upload').hidden = !editTarget || !selected.length;
+  $('upload-limit').hidden = Boolean(nameOnly);
+  if (nameOnly) $('file-summary').textContent = 'Keeping current files';
+}
 function openUpload(demo = null) {
   editTarget = demo;
   selected = [];
@@ -19,6 +26,7 @@ function openUpload(demo = null) {
   $('edit-result').hidden = true;
   uploadDialog.setAttribute('aria-labelledby', 'upload-title');
   $('upload-title').textContent = demo ? 'Edit demo' : 'Add a website demo';
+  $('company-label').textContent = demo ? 'Demo name' : 'Company name';
   $('company').value = demo?.name || '';
   $('slug').value = demo?.slug || '';
   $('slug').readOnly = Boolean(demo);
@@ -33,13 +41,13 @@ function openUpload(demo = null) {
   $('homepage-label').hidden = true;
   $('file-summary').textContent = 'No files selected';
   $('upload-error').hidden = true;
-  $('upload-prompt').textContent = demo ? 'Choose the new version' : 'Choose your demo';
+  $('upload-prompt').textContent = demo ? 'Replace files (optional)' : 'Choose your demo';
   $('upload-help').textContent = demo
-    ? 'This upload replaces all current files. Choose the HTML file for a single-page demo, or the whole folder if it uses separate images, styles or pages.'
+    ? 'For a name change, leave this blank. To replace the website, choose the new HTML file or the full folder with all its images and pages.'
     : 'Choose an HTML file or the complete website folder. Anyone with the link can view it.';
-  $('publish').textContent = demo ? 'Update demo' : 'Publish demo';
+  refreshUploadAction();
   uploadDialog.showModal();
-  if (demo) $('choose-files').focus({ preventScroll: true });
+  if (demo) $('company').focus({ preventScroll: true });
   uploadDialog.scrollTop = 0;
 }
 $('new-demo').onclick = () => openUpload();
@@ -71,7 +79,16 @@ function selectFiles(input, folder) {
   $('file-summary').textContent = label + ' · ' + (size < 1048576 ? Math.ceil(size / 1024) + ' KB' : (size / 1048576).toFixed(1) + ' MB');
   // Allow selecting the same filename again after editing it on disk.
   input.value = '';
+  refreshUploadAction();
 }
+$('clear-upload').onclick = () => {
+  selected = [];
+  $('homepage').replaceChildren();
+  $('homepage-label').hidden = true;
+  $('upload-error').hidden = true;
+  refreshUploadAction();
+  $('company').focus({ preventScroll: true });
+};
 $('files').onchange = () => selectFiles($('files'), false);
 $('folder').onchange = () => selectFiles($('folder'), true);
 $('search').oninput = render;
@@ -318,28 +335,38 @@ $('upload-form').onsubmit = async event => {
   const button = $('publish');
   if (button.disabled) return;
   const demo = editTarget;
-  const controls = [button, $('choose-files'), $('choose-folder'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
+  const nameOnly = Boolean(demo && !selected.length);
+  const controls = [button, $('choose-files'), $('choose-folder'), $('clear-upload'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
   try {
-    if (!$('homepage').value) throw new Error('Choose a top-level .html or .htm file for the homepage.');
+    const name = $('company').value.trim();
+    if (!name) throw new Error('Enter a demo name.');
+    if (!nameOnly && !$('homepage').value) throw new Error('Choose a top-level .html or .htm file for the homepage.');
     if (selected.length > 1000 || selected.reduce((n, f) => n + f.file.size, 0) > 50 * 1024 * 1024) throw new Error('Choose up to 1,000 files, totalling no more than 50 MB.');
     controls.forEach(control => { control.disabled = true; });
-    button.textContent = demo ? 'Updating demo…' : 'Uploading demo…';
+    button.textContent = nameOnly ? 'Saving name…' : demo ? 'Updating demo…' : 'Uploading demo…';
     const files = [];
     for (const item of selected) files.push({ path: item.path, content: await encodeFile(item.file) });
     const endpoint = demo ? '/api/demos/' + encodeURIComponent(demo.slug) : '/api/demos';
     const response = await fetch(endpoint, {
-      method: demo ? 'PUT' : 'POST',
+      method: nameOnly ? 'PATCH' : demo ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: $('company').value, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
+      body: JSON.stringify(nameOnly ? { name, revision: demo.revision }
+        : { name, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
     });
     if (response.status === 401) { location.replace('/admin'); return; }
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.url) throw new Error(result.error || 'Could not confirm the upload. Refresh the collection and check the demo.');
+    if (!response.ok || !result.url) throw new Error(result.error || 'Could not confirm the change. Refresh the collection and check the demo.');
     if (demo) {
+      const query = $('search').value.toLowerCase();
+      if (query && !(name + ' ' + demo.slug).toLowerCase().includes(query)) $('search').value = '';
       await load();
       $('upload-form').hidden = true;
       $('edit-result').hidden = false;
-      $('edit-confirmation').textContent = $('company').value.trim() + ' is live at the same link. Your view history is unchanged.';
+      $('edit-result-title').textContent = nameOnly ? 'Name saved' : 'Demo updated';
+      $('edit-confirmation').textContent = nameOnly
+        ? 'The card now reads “' + name + '”. The website, link and view history are unchanged.'
+        : name + ' is live at the same link. Your view history is unchanged.';
+      $('view-update').textContent = nameOnly ? 'View demo' : 'View updated demo';
       $('view-update').href = result.url;
       uploadDialog.setAttribute('aria-labelledby', 'edit-result-title');
       $('edit-result-title').focus();
@@ -355,7 +382,7 @@ $('upload-form').onsubmit = async event => {
     $('upload-error').scrollIntoView({ block: 'nearest' });
   } finally {
     controls.forEach(control => { control.disabled = false; });
-    button.textContent = demo ? 'Update demo' : 'Publish demo';
+    refreshUploadAction();
   }
 };
 $('logout').onclick = async () => { try { await request('/api/auth/logout', {}); location.replace('/admin'); } catch (error) { showNotice(error.message); } };
