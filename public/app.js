@@ -8,10 +8,49 @@ async function request(url, body) {
 }
 const slugify = name => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80).replace(/-$/, '');
 function showNotice(message) { $('notice').textContent = message; $('notice').hidden = false; }
-function openUpload() { $('upload-dialog').showModal(); }
-$('new-demo').onclick = openUpload;
+let editTarget = null;
+const uploadDialog = $('upload-dialog');
+function openUpload(demo = null) {
+  editTarget = demo;
+  selected = [];
+  editedSlug = Boolean(demo);
+  $('upload-form').reset();
+  $('upload-form').hidden = false;
+  $('edit-result').hidden = true;
+  uploadDialog.setAttribute('aria-labelledby', 'upload-title');
+  $('upload-title').textContent = demo ? 'Edit demo' : 'Add a website demo';
+  $('company').value = demo?.name || '';
+  $('slug').value = demo?.slug || '';
+  $('slug').readOnly = Boolean(demo);
+  $('slug-label').hidden = Boolean(demo);
+  $('edit-destination').hidden = !demo;
+  if (demo) {
+    $('edit-link').href = demo.url;
+    $('edit-link').textContent = demo.url;
+  }
+  updateURL();
+  $('homepage').replaceChildren();
+  $('homepage-label').hidden = true;
+  $('file-summary').textContent = 'No files selected';
+  $('upload-error').hidden = true;
+  $('upload-prompt').textContent = demo ? 'Choose the new version' : 'Choose your demo';
+  $('upload-help').textContent = demo
+    ? 'This upload replaces all current files. Choose the HTML file for a single-page demo, or the whole folder if it uses separate images, styles or pages.'
+    : 'Choose an HTML file or the complete website folder. Anyone with the link can view it.';
+  $('publish').textContent = demo ? 'Update demo' : 'Publish demo';
+  uploadDialog.showModal();
+  if (demo) $('choose-files').focus({ preventScroll: true });
+  uploadDialog.scrollTop = 0;
+}
+$('new-demo').onclick = () => openUpload();
 $('footer-add').onclick = event => { event.preventDefault(); openUpload(); };
-$('close-dialog').onclick = () => $('upload-dialog').close();
+$('close-dialog').onclick = $('edit-done').onclick = () => uploadDialog.close();
+uploadDialog.oncancel = event => { if ($('publish').disabled) event.preventDefault(); };
+uploadDialog.onclose = () => {
+  selected = [];
+  editTarget = null;
+  $('upload-form').reset();
+};
 $('choose-files').onclick = () => $('files').click();
 $('choose-folder').onclick = () => $('folder').click();
 $('company').oninput = () => { if (!editedSlug) $('slug').value = slugify($('company').value); updateURL(); };
@@ -26,7 +65,12 @@ function selectFiles(input, folder) {
   $('homepage').replaceChildren(...pages.map(name => new Option(name, name)));
   if (index) $('homepage').value = index;
   $('homepage-label').hidden = pages.length < 2 || Boolean(index);
-  $('file-summary').textContent = `${selected.length} files selected · ${(selected.reduce((n, x) => n + x.file.size, 0) / 1024 / 1024).toFixed(1)} MB`;
+  $('upload-error').hidden = true;
+  const size = selected.reduce((n, x) => n + x.file.size, 0);
+  const label = selected.length === 1 ? selected[0].path : selected.length.toLocaleString('en-GB') + ' files';
+  $('file-summary').textContent = label + ' · ' + (size < 1048576 ? Math.ceil(size / 1024) + ' KB' : (size / 1048576).toFixed(1) + ' MB');
+  // Allow selecting the same filename again after editing it on disk.
+  input.value = '';
 }
 $('files').onchange = () => selectFiles($('files'), false);
 $('folder').onchange = () => selectFiles($('folder'), true);
@@ -142,7 +186,7 @@ function render() {
   if (!filtered.length) {
     const empty = element('div', 'empty');
     empty.append(element('span', 'empty-icon', '◇'), element('h3', '', demos.length ? 'No matching demos' : 'Your next client starts here'), element('p', '', demos.length ? 'Try another company name or URL.' : 'Upload your first website demo, then share a link that feels made just for them.'));
-    if (!demos.length) { const button = element('button', 'button dark', '+ Add your first demo'); button.onclick = openUpload; empty.append(button); }
+    if (!demos.length) { const button = element('button', 'button dark', '+ Add your first demo'); button.onclick = () => openUpload(); empty.append(button); }
     grid.append(empty); return;
   }
   for (const demo of filtered) {
@@ -152,6 +196,10 @@ function render() {
     const body = element('div', 'card-body');
     const url = element('span', 'site-url', demo.url.replace('https://', '')); url.title = demo.url;
     body.append(element('h3', '', demo.name), url, element('p', 'card-meta', `Added ${new Date(demo.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`));
+    if (demo.updated) {
+      const when = new Date(demo.updated).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      body.querySelector('.card-meta').textContent = 'Updated ' + when + ' UK time';
+    }
     const stats = demo.stats || {};
     const metrics = element('div', 'demo-card-metrics');
     const metric = (label, value) => { const item = element('div', ''); item.append(element('strong', '', Number(value || 0).toLocaleString('en-GB')), element('span', '', label)); return item; };
@@ -170,7 +218,12 @@ function render() {
       catch { showNotice(`Copy this link: ${demo.url}`); }
     };
     const email = element('button', 'button light email-demo', 'Send by email'); email.onclick = () => openEmailComposer({ demo });
-    const remove = element('button', 'button light', 'Delete demo');
+    const edit = element('button', 'button light edit-demo', 'Edit');
+    edit.type = 'button';
+    edit.setAttribute('aria-haspopup', 'dialog');
+    edit.setAttribute('aria-label', 'Edit ' + demo.name);
+    edit.onclick = () => openUpload(demo);
+    const remove = element('button', 'delete-demo', 'Delete demo');
     remove.onclick = async () => {
       if (!window.confirm('Permanently delete “' + demo.name + '” and its entire folder /' + demo.slug + '/ from TrueNAS? Shared links will stop working.')) return;
       remove.disabled = true;
@@ -182,7 +235,7 @@ function render() {
         await load();
       } catch (error) { showNotice(error.message); remove.disabled = false; }
     };
-    actions.append(preview, copy); body.append(actions, email, remove); card.append(art, body); grid.append(card);
+    actions.append(preview, copy, edit, email); body.append(actions, remove); card.append(art, body); grid.append(card);
   }
 }
 const demoSelectors = [$('demo-first'), $('demo-second')];
@@ -263,18 +316,47 @@ const encodeFile = file => new Promise((resolve, reject) => { const reader = new
 $('upload-form').onsubmit = async event => {
   event.preventDefault(); $('upload-error').hidden = true;
   const button = $('publish');
+  if (button.disabled) return;
+  const demo = editTarget;
+  const controls = [button, $('choose-files'), $('choose-folder'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
   try {
     if (!$('homepage').value) throw new Error('Choose a top-level .html or .htm file for the homepage.');
     if (selected.length > 1000 || selected.reduce((n, f) => n + f.file.size, 0) > 50 * 1024 * 1024) throw new Error('Choose up to 1,000 files, totalling no more than 50 MB.');
-    button.disabled = true; button.textContent = 'Uploading demo…';
+    controls.forEach(control => { control.disabled = true; });
+    button.textContent = demo ? 'Updating demo…' : 'Uploading demo…';
     const files = [];
     for (const item of selected) files.push({ path: item.path, content: await encodeFile(item.file) });
-    const response = await fetch('/api/demos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('company').value, slug: $('slug').value, homepage: $('homepage').value, files }) });
-    const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Upload failed.');
-    $('upload-dialog').close(); $('upload-form').reset(); selected = []; $('homepage').replaceChildren(); $('homepage-label').hidden = true; editedSlug = false; $('file-summary').textContent = 'No files selected';
-    showNotice(`Demo published. Ready to share: ${result.url}`); await load();
-  } catch (error) { $('upload-error').textContent = error.message; $('upload-error').hidden = false; }
-  finally { button.disabled = false; button.textContent = 'Publish demo'; }
+    const endpoint = demo ? '/api/demos/' + encodeURIComponent(demo.slug) : '/api/demos';
+    const response = await fetch(endpoint, {
+      method: demo ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: $('company').value, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
+    });
+    if (response.status === 401) { location.replace('/admin'); return; }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.url) throw new Error(result.error || 'Could not confirm the upload. Refresh the collection and check the demo.');
+    if (demo) {
+      await load();
+      $('upload-form').hidden = true;
+      $('edit-result').hidden = false;
+      $('edit-confirmation').textContent = $('company').value.trim() + ' is live at the same link. Your view history is unchanged.';
+      $('view-update').href = result.url;
+      uploadDialog.setAttribute('aria-labelledby', 'edit-result-title');
+      $('edit-result-title').focus();
+      uploadDialog.scrollTop = 0;
+    } else {
+      uploadDialog.close();
+      showNotice('Demo published. Ready to share: ' + result.url);
+      await load();
+    }
+  } catch (error) {
+    $('upload-error').textContent = error.message;
+    $('upload-error').hidden = false;
+    $('upload-error').scrollIntoView({ block: 'nearest' });
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    button.textContent = demo ? 'Update demo' : 'Publish demo';
+  }
 };
 $('logout').onclick = async () => { try { await request('/api/auth/logout', {}); location.replace('/admin'); } catch (error) { showNotice(error.message); } };
 $('close-smtp').onclick = () => $('smtp-dialog').close();

@@ -1,3 +1,4 @@
+import { openDemoStorage } from './lib/demo-storage.mjs';
 import { openCRM } from './lib/crm.mjs';
 import { designQueue } from './lib/design-queue.mjs';
 import { createCalculator } from './lib/calculator.mjs';
@@ -5,7 +6,7 @@ import { createDemoAnalytics } from './lib/demo-analytics.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promises as fs, createReadStream } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { createAccountStore, RequestError } from './account.mjs';
 import { createLeadService } from './lib/leads.mjs';
@@ -25,9 +26,10 @@ export async function createApp(options = {}) {
   const dataReal = await fs.realpath(data);
   const configDir = path.resolve(options.configDir || process.env.CONFIG_DIR || './config');
   if (inside(dataReal, configDir)) throw new Error('CONFIG_DIR must be outside the public demo dataset.');
-  const demoExists = async slug => {
+  const { withDemo, describe, publish } = await openDemoStorage(dataReal, slugOK);
+  const demoExists = slug => withDemo(slug, async () => {
     try { const real = await fs.realpath(path.join(data, slug, 'index.html')); return slugOK(slug) && inside(path.join(dataReal, slug), real); } catch { return false; }
-  };
+  });
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   let crm;
   const account = await createAccountStore({ getCRM:()=>crm, prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
@@ -98,12 +100,12 @@ export async function createApp(options = {}) {
         }
         res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end-start+1 });
         if (method === 'HEAD') return res.end();
-        return createReadStream(filename, { start, end }).on('error', () => res.destroy()).pipe(res);
+        return (await fs.open(filename)).createReadStream({ start, end }).on('error', () => res.destroy()).pipe(res);
       }
     }
     res.writeHead(200, headers);
     if (method === 'HEAD') return res.end();
-    createReadStream(filename).on('error', () => res.destroy()).pipe(res);
+    (await fs.open(filename)).createReadStream().on('error', () => res.destroy()).pipe(res);
   }
   let adminPage = await fs.readFile(path.join(ROOT, 'public/admin.html'), 'utf8');
   for (const script of ['style.css', 'app.js', 'leads.js', 'calculator-admin.js', 'crm.css', 'crm.js']) {
@@ -169,39 +171,38 @@ export async function createApp(options = {}) {
           const demos = [];
           for (const entry of entries) {
             if (!entry.isDirectory() || !slugOK(entry.name)) continue;
-            const dir = path.join(data, entry.name);
             try {
-              const real = await fs.realpath(path.join(dir, 'index.html'));
-              if (!inside(dataReal, real)) continue;
-              const stat = await fs.stat(real);
-              let meta = {};
-              try { meta = JSON.parse(await fs.readFile(path.join(dir, '.demo.json'), 'utf8')); } catch {}
-              demos.push({ slug: entry.name, name: String(meta.name || entry.name), created: meta.created || stat.mtime.toISOString(), url: `${publicURL}/${entry.name}/` });
-            } catch {}
+              const demo = await withDemo(entry.name, () => describe(entry.name));
+              demos.push({ ...demo, url: publicURL + '/' + entry.name + '/' });
+            } catch (err) {
+              if (err.status !== 404) console.warn('Skipping unreadable demo:', entry.name, err.message);
+            }
           }
           demos.sort((a, b) => b.created.localeCompare(a.created));
           const analytics = demoAnalytics.snapshot(demos.map(demo => demo.slug));
           for (const demo of demos) demo.stats = analytics.demos[demo.slug];
           return json(res, 200, { demos, publicURL, analytics: { startedAt: analytics.startedAt, timezone: analytics.timezone, totals: analytics.totals } });
         }
-        const deletion = /^\/api\/demos\/([a-z0-9-]+)$/.exec(pathname);
-        if (deletion && req.method === 'DELETE') {
-          const slug = deletion[1];
-          if (!slugOK(slug) || !await demoExists(slug)) return json(res, 404, { error: 'Demo not found.' });
-          const folder = path.join(dataReal, slug);
-          if (!(await fs.lstat(folder)).isDirectory() || await fs.realpath(folder) !== folder)
-            return json(res, 400, { error: 'Only a demo folder inside the dataset can be deleted.' });
-          const ticket = 'pending-' + randomUUID();
-          const detached = path.join(dataReal, '.' + ticket);
-          await fs.writeFile(path.join(deleted, ticket), slug, { flag: 'wx', mode: 0o600 });
-          await fs.writeFile(path.join(deleted, 'seed-' + slug), '', { mode: 0o600 });
-          await demoAnalytics.forget(slug);
-          await fs.rename(folder, detached);
-          await fs.rm(detached, { recursive: true, force: true, maxRetries: 3 });
-          await fs.unlink(path.join(deleted, ticket));
-          return json(res, 200, { ok: true });
+        const target = /^\/api\/demos\/([a-z0-9-]+)$/.exec(pathname);
+        if (target && req.method === 'DELETE') {
+          const slug = target[1];
+          if (!slugOK(slug)) return json(res, 404, { error: 'Demo not found.' });
+          return await withDemo(slug, async () => {
+            await describe(slug);
+            const folder = path.join(dataReal, slug);
+            const ticket = 'pending-' + randomUUID();
+            const detached = path.join(dataReal, '.' + ticket);
+            await fs.writeFile(path.join(deleted, ticket), slug, { flag: 'wx', mode: 0o600 });
+            await fs.writeFile(path.join(deleted, 'seed-' + slug), '', { mode: 0o600 });
+            await demoAnalytics.forget(slug);
+            await fs.rename(folder, detached);
+            await fs.rm(detached, { recursive: true, force: true, maxRetries: 3 });
+            await fs.unlink(path.join(deleted, ticket));
+            return json(res, 200, { ok: true });
+          });
         }
-        if (pathname === '/api/demos' && req.method === 'POST') {
+        const editing = target && req.method === 'PUT';
+        if (editing || (pathname === '/api/demos' && req.method === 'POST')) {
           if (req.headers['content-type'] !== 'application/json') return json(res, 415, { error: 'Upload from the management dashboard' });
           let size = 0;
           const chunks = [];
@@ -212,10 +213,12 @@ export async function createApp(options = {}) {
           }
           let body;
           try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return json(res, 400, { error: 'Invalid upload data' }); }
-          if (!slugOK(body.slug) || typeof body.name !== 'string' || !body.name.trim() || body.name.length > 160 || !Array.isArray(body.files) || !body.files.length || body.files.length > 1000) return json(res, 400, { error: 'Enter a company name, valid URL slug and 1–1,000 files.' });
+          if (editing && (!slugOK(target[1]) || target[1] !== body?.slug))
+            return json(res, 400, { error: 'The link cannot change when editing a demo.' });
+          if (!slugOK(body?.slug) || typeof body.name !== 'string' || !body.name.trim() || body.name.length > 160 || !Array.isArray(body.files) || !body.files.length || body.files.length > 1000) return json(res, 400, { error: 'Enter a company name, valid URL slug and 1–1,000 files.' });
           const files = [], seen = new Set(); let total = 0;
           for (const file of body.files) {
-            if (typeof file.path !== 'string' || !safeParts(file.path.split('/')) || typeof file.content !== 'string' || file.content.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.content)) return json(res, 400, { error: 'Invalid file path or content. Hidden files are not allowed.' });
+            if (typeof file?.path !== 'string' || file.path.length > 1024 || file.path.split('/').length > 64 || !safeParts(file.path.split('/')) || typeof file.content !== 'string' || file.content.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.content)) return json(res, 400, { error: 'Invalid file path or content. Hidden files are not allowed.' });
             const key = file.path.toLowerCase();
             if (seen.has(key)) return json(res, 400, { error: 'Duplicate file paths' });
             seen.add(key);
@@ -223,29 +226,20 @@ export async function createApp(options = {}) {
             files.push({ path: file.path, content });
           }
           const pages = files.map(f => f.path).filter(name => !name.includes('/') && /\.html?$/i.test(name));
-          const homepage = body.homepage || (pages.includes('index.html') ? 'index.html' : pages.length === 1 ? pages[0] : '');
+          const homepage = body.homepage || pages.find(name => name.toLowerCase() === 'index.html') || (pages.length === 1 ? pages[0] : '');
           if (!pages.includes(homepage) || (seen.has('index.html') && homepage.toLowerCase() !== 'index.html'))
             return json(res, 400, { error: 'Select a top-level HTML homepage. An existing index.html is always the homepage.' });
           if (total > 50 * 1024 * 1024) return json(res, 413, { error: 'Maximum total file size is 50 MB.' });
-          const dest = path.join(data, body.slug);
-          try { await fs.lstat(dest); return json(res, 409, { error: 'That URL is already in use. Choose another slug, or update its files directly on TrueNAS.' }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-          const stage = path.join(data, `.upload-${randomUUID()}`);
-          try {
-            await fs.mkdir(stage);
-            for (const file of files) {
-              const filename = path.join(stage, ...file.path.split('/'));
-              await fs.mkdir(path.dirname(filename), { recursive: true });
-              await fs.writeFile(filename, file.content, { flag: 'wx' });
+          if (!files.find(f => f.path === homepage).content.toString('utf8').trim())
+            return json(res, 400, { error: 'The homepage is empty. Choose a complete HTML file.' });
+          for (const file of files) {
+            const key = file.path.toLowerCase();
+            for (let i = key.indexOf('/'); i !== -1; i = key.indexOf('/', i + 1)) {
+              if (seen.has(key.slice(0, i))) return json(res, 400, { error: 'A file and a folder have the same path.' });
             }
-            if (homepage !== 'index.html') {
-              // Keep the original URL for navigation links inside a multi-page demo.
-              try { await fs.copyFile(path.join(stage, homepage), path.join(stage, 'index.html'), fs.constants.COPYFILE_EXCL); }
-              catch (e) { if (e.code !== 'EEXIST' || homepage.toLowerCase() !== 'index.html') throw e; }
-            }
-            await fs.writeFile(path.join(stage, '.demo.json'), JSON.stringify({ name: body.name.trim(), created: new Date().toISOString() }));
-            await fs.rename(stage, dest);
-          } finally { await fs.rm(stage, { recursive: true, force: true }); }
-          return json(res, 201, { url: `${publicURL}/${body.slug}/` });
+          }
+          await publish({ slug: body.slug, name: body.name, files, homepage, revision: body.revision }, editing);
+          return json(res, editing ? 200 : 201, { url: publicURL + '/' + body.slug + '/' });
         }
         return json(res, 404, { error: 'Not found' });
       }
@@ -262,11 +256,14 @@ export async function createApp(options = {}) {
       }
       if (parts.at(-1) === '') parts[parts.length - 1] = 'index.html';
       if (!safeParts(parts)) return json(res, 404, { error: 'Page not found' });
-      let real;
-      try { real = await fs.realpath(path.join(data, ...parts)); } catch { return json(res, 404, { error: 'Page not found' }); }
-      const demoRoot = path.join(dataReal, parts[0]);
-      if (!inside(demoRoot, real)) return json(res, 404, { error: 'Page not found' });
-      return serve(res, real, true, req.method, req);
+      // Open the file before releasing the slug so a concurrent edit cannot mix versions.
+      return await withDemo(parts[0], async () => {
+        let real;
+        try { real = await fs.realpath(path.join(data, ...parts)); } catch { return json(res, 404, { error: 'Page not found' }); }
+        const demoRoot = path.join(dataReal, parts[0]);
+        if (!inside(demoRoot, real)) return json(res, 404, { error: 'Page not found' });
+        return serve(res, real, true, req.method, req);
+      });
     } catch (error) {
       if (error instanceof RequestError) return json(res, error.status, { error: error.message });
       if (error instanceof URIError) return json(res, 400, { error: 'Invalid URL' });

@@ -148,7 +148,11 @@ Use relative links (`./assets/style.css`, `./about.html`), because `/assets/styl
 
 ## Update, remove and back up
 
-To update a demo, replace files in its dataset folder. To remove a demo, move its folder outside the served dataset or delete it after taking a backup. The dashboard discovers these changes automatically. Back up/snapshot the demos dataset and the private config folder; retain source and Dockge configuration separately. Keep credentials out of Git.
+Choose **Edit** on a demo card to publish a replacement at the current URL. Select a self-contained HTML file or the entire updated site folder, then choose **Update demo**. The upload replaces all previous files, including subpages and assets. Anyone opening or refreshing the same link will see the new version. The studio retains the original creation date, analytics and associations with leads. If another edit has been published, refresh the collection and reopen Edit before trying again.
+
+The server prepares the complete site in a hidden staging folder and switches directories on the same dataset. On restart it recovers an interrupted switch before importing any seeds. Run one instance of the service per dataset. Keep snapshots for recovery of earlier versions.
+
+You can still replace files directly in the dataset folder. To remove a demo, move its folder outside the served dataset or delete it after taking a backup. The dashboard discovers these changes automatically. Back up/snapshot the demos dataset and the private config folder; retain source and Dockge configuration separately. Keep credentials out of Git.
 
 For app updates, replace the source files and rebuild/redeploy the `leadwebsites` stack. The mounted demos dataset survives container rebuilds. Use **Sign out** on shared computers. There is no self-service password reset in this version; retain a password-manager copy of your chosen admin credentials. If access is lost, a server administrator can move the private config folder to a secure backup outside the checkout and create a fresh account, but SMTP settings must then be entered again. Never delete the sole config backup.
 
