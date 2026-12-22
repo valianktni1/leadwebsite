@@ -22,7 +22,7 @@ async function fixture(t) {
   let app, base, cookie='';
   const api=(method,url,body,auth=true)=>fetch(base+url,{method,
     headers:{Origin:base,Cookie:auth?cookie:'','Content-Type':'application/json'},body:JSON.stringify(body)});
-  const guest=url=>fetch(base+url);
+  const guest=(url,options)=>fetch(base+url,options);
   const list=async slug=>(await (await api('GET','/api/demos')).json()).demos.find(d=>d.slug===slug);
   const save=(d,fields)=>api('PATCH','/api/demos/'+d.slug,{name:d.name,revision:d.revision,...fields});
   const account={email:'test@example.org', password:randomUUID()};
@@ -126,4 +126,99 @@ test('replacing an upload retains app settings, versions offline files, and rele
   assert.ok((await f.api('DELETE',url)).ok);
   assert.equal((await f.guest(asset)).status,404);
   assert.equal((await f.guest('/'+park+'/.ivory-pwa/sw.js')).status,200);
+});
+
+test('pause blocks the entire public demo but keeps private previews, history and the original PWA', async t => {
+  const f = await fixture(t);
+  const root = '/' + park + '/';
+  const folder = path.join(f.dataDir, park);
+  await fs.mkdir(path.join(folder, 'assets'));
+  await fs.writeFile(path.join(folder, 'assets/movie.mp4'), 'Private file');
+  await fs.writeFile(path.join(folder, 'other.html'), 'Private page');
+  const page = await (await f.guest(root)).text();
+  const token = page.match(/data-view-token="([^"]+)"/)[1];
+  assert.ok((await f.api('POST','/demo-analytics/event',{token},false)).ok);
+  const original = await f.list(park);
+  assert.equal(original.publicEnabled, true);
+  assert.equal(original.stats.views, 1);
+  const endpoint = '/api/demos/' + park;
+  const history = async () => (await f.api('GET',endpoint + '/history')).json();
+  const visits = await history();
+  for (const invalid of ['false',0,null,{}]) {
+    assert.equal((await f.save(original,{publicEnabled:invalid})).status,400);
+  }
+  assert.equal((await f.api('PATCH',endpoint,{...original,publicEnabled:false},false)).status,401);
+  assert.ok((await f.save(original,{publicEnabled:false})).ok);
+  assert.equal((await f.save(original,{publicEnabled:true})).status,409);
+  await f.restart();
+  const paused = await f.list(park);
+  assert.equal(paused.publicEnabled,false);
+  assert.equal(paused.pwa,true);
+  assert.equal(paused.url,original.url);
+  assert.equal(paused.appName,original.appName);
+  assert.equal((await f.guest('/office/')).status,200);
+  for (const suffix of ['', 'index.html', '?__iv_frame=1', '?preview=1', 'other.html', 'assets/movie.mp4',
+    '.ivory-pwa/sw.js', '.ivory-pwa/offline.html', '.ivory-pwa/manifest.webmanifest', '.ivory-pwa/icon-192.png']) {
+    const response = await f.guest(root + suffix);
+    assert.equal(response.status,410,suffix);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    const body = await response.text();
+    assert.match(body,/This demo is currently unavailable/);
+    assert.doesNotMatch(body,/data-view-token|Example|Private|Priory/);
+  }
+  assert.equal((await f.api('GET',root)).status,410);
+  assert.equal((await f.guest(root.slice(0,-1), {redirect:'manual'})).status,410);
+  assert.equal((await f.guest(root+'assets/movie.mp4', {headers:{Range:'bytes=0-3'}})).status,410);
+  const head = await f.api('HEAD',root);
+  assert.equal(head.status,410);
+  assert.equal(await head.text(),'');
+  const preview = '/admin/preview' + root;
+  assert.equal((await f.guest(preview)).status,401);
+  assert.equal((await f.guest(preview + 'other.html')).status,401);
+  assert.equal((await f.api('GET',preview+'.demo.json')).status,404);
+  const privatePage = await f.api('GET',preview);
+  assert.match(privatePage.headers.get('content-security-policy'),/sandbox/);
+  assert.equal(privatePage.headers.get('cache-control'),'no-store');
+  assert.equal(await privatePage.text(),home);
+  assert.equal(await (await f.api('GET',preview+'assets/movie.mp4')).text(),'Private file');
+  assert.deepEqual(await history(), visits);
+  assert.ok((await f.save(paused,{name:'New label'})).ok);
+  assert.equal((await f.guest(root)).status,410);
+  assert.ok((await f.save(await f.list(park),{publicEnabled:true})).ok);
+  assert.equal((await f.guest(root)).status,200);
+  assert.equal((await f.guest(root+'.ivory-pwa/sw.js')).status,200);
+  assert.deepEqual(await history(), visits);
+  assert.equal(await fs.readFile(path.join(folder,'index.html'),'utf8'),home);
+});
+
+test('regular demos can start paused and stay paused through replacements and changes to installation',async t=>{
+  const f=await fixture(t);
+  assert.equal((await f.api('POST','/api/demos',{...upload('sample'),publicEnabled:false})).status,201);
+  const check = async () => assert.equal((await f.guest('/sample/')).status,410);
+  await check();
+  const first=await f.list('sample');
+  assert.ok((await f.api('PUT','/api/demos/sample',{...upload('sample','Replaced'),revision:first.revision})).ok);
+  await check();
+  assert.ok((await f.save(await f.list('sample'),{pwa:true})).ok);
+  await check();
+  assert.ok((await f.save(await f.list('sample'),{pwa:false,publicEnabled:true})).ok);
+  assert.match(await (await f.guest('/sample/')).text(),/Replaced/);
+  await fs.writeFile(path.join(f.dataDir,'sample','.demo.json'),'{');
+  await check();
+});
+
+test('private preview grants only read files for one demo and expire on logout', async t => {
+  const f = await fixture(t);
+  assert.ok((await f.save(await f.list('office'),{publicEnabled:false})).ok);
+  const path = '/admin/preview/office/';
+  const page = await f.api('GET',path);
+  const cookie = page.headers.get('set-cookie');
+  assert.match(cookie,/HttpOnly; Secure; SameSite=None; Path=\/admin\/preview\/office\//);
+  const read = url => f.guest(url,{headers:{Cookie:cookie.split(';')[0]}});
+  assert.equal(await (await read(path+'index.html')).text(),home);
+  assert.equal((await read('/office/')).status,410);
+  assert.equal((await read('/admin/preview/'+park+'/')).status,401);
+  assert.equal((await read('/api/demos')).status,401);
+  assert.ok((await f.api('POST','/api/auth/logout',{})).ok);
+  assert.equal((await read(path+'index.html')).status,401);
 });

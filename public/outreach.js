@@ -429,7 +429,7 @@
     if (version !== epoch) return;
     const prev = copy || edit ? cur.config : null;
     data = fresh;
-    collection = d.demos;
+    collection = d.demos.filter(d => d.publicEnabled !== false);
     editing = edit ? cur.id : '';
     const demos = opt('', 'None') + collection.map((d) => opt(d.slug, d.name)).join('');
     switchPage('editor');
