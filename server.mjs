@@ -1,3 +1,4 @@
+import { parkSlug, servePark } from './lib/priory-pwa.mjs';
 import { openDemoStorage } from './lib/demo-storage.mjs';
 import { openOutreach } from './lib/outreach.mjs';
 import { openCRM } from './lib/crm.mjs';
@@ -278,6 +279,12 @@ export async function createApp(options = {}) {
       if (!safeParts(parts)) return json(res, 404, { error: 'Page not found' });
       // Open the file before releasing the slug so a concurrent edit cannot mix versions.
       return await withDemo(parts[0], async () => {
+        if (parts[0] === parkSlug && parts.length === 2 && pathname === url.pathname) {
+          const home = path.join(dataReal, parkSlug, 'index.html');
+          const target = await fs.realpath(home).catch(() => null);
+          if (target === home && await servePark(req, res, pathname, home,
+              () => demoAnalytics.script(parkSlug, req, account.authenticated(req)))) return;
+        }
         let real;
         try { real = await fs.realpath(path.join(data, ...parts)); } catch { return json(res, 404, { error: 'Page not found' }); }
         const demoRoot = path.join(dataReal, parts[0]);
