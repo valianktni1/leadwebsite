@@ -106,6 +106,18 @@
       <a id="edit-link" target="_blank" rel="noopener noreferrer"></a>
       <p>Changing the name keeps the same link, files and view history.</p>
     </div>
+    <div class="pwa-settings">
+      <label class="pwa-switch">
+        <span>Enable installable app (PWA)</span>
+        <input type="checkbox" role="switch" id="pwa" aria-controls="pwa-options" aria-describedby="pwa-help">
+      </label>
+      <small id="pwa-help">Let visitors install this demo from its usual link.</small>
+      <div id="pwa-options" hidden>
+        <label for="app-name">Public app name</label>
+        <input id="app-name" maxlength="48" placeholder="Use the demo link name" autocomplete="off">
+        <small>Leave blank to use the link name. The start page works offline. Extra files and live services may need internet.</small>
+      </div>
+    </div>
     <div class="upload-box">
       <strong id="upload-prompt">Choose your demo</strong>
       <p id="upload-help">Choose an HTML file or the complete website folder.</p>

@@ -10,9 +10,14 @@ const slugify = name => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u
 function showNotice(message) { $('notice').textContent = message; $('notice').hidden = false; }
 let editTarget = null;
 const uploadDialog = $('upload-dialog');
+function appChanged() {
+  return editTarget && ($('pwa').checked !== Boolean(editTarget.pwa) || $('app-name').value.trim() !== (editTarget.appName || ''));
+}
+$('pwa').onchange = $('app-name').oninput = refreshUploadAction;
 function refreshUploadAction() {
+  $('pwa-options').hidden = !$('pwa').checked;
   const nameOnly = editTarget && !selected.length;
-  $('publish').textContent = nameOnly ? 'Save name' : editTarget ? 'Update demo' : 'Publish demo';
+  $('publish').textContent = nameOnly ? (appChanged() || editTarget.pwa ? 'Save changes' : 'Save name') : editTarget ? 'Update demo' : 'Publish demo';
   $('clear-upload').hidden = !editTarget || !selected.length;
   $('upload-limit').hidden = Boolean(nameOnly);
   if (nameOnly) $('file-summary').textContent = 'Keeping current files';
@@ -28,6 +33,8 @@ function openUpload(demo = null) {
   $('upload-title').textContent = demo ? 'Edit demo' : 'Add a website demo';
   $('company-label').textContent = demo ? 'Demo name' : 'Company name';
   $('company').value = demo?.name || '';
+  $('pwa').checked = Boolean(demo?.pwa);
+  $('app-name').value = demo?.appName || '';
   $('slug').value = demo?.slug || '';
   $('slug').readOnly = Boolean(demo);
   $('slug-label').hidden = Boolean(demo);
@@ -43,7 +50,7 @@ function openUpload(demo = null) {
   $('upload-error').hidden = true;
   $('upload-prompt').textContent = demo ? 'Replace files (optional)' : 'Choose your demo';
   $('upload-help').textContent = demo
-    ? 'For a name change, leave this blank. To replace the website, choose the new HTML file or the full folder with all its images and pages.'
+    ? 'Leave this blank to keep your current files. To replace the website, choose the new HTML file or the full folder with all its images and pages.'
     : 'Choose an HTML file or the complete website folder. Anyone with the link can view it.';
   refreshUploadAction();
   uploadDialog.showModal();
@@ -209,7 +216,7 @@ function render() {
   for (const demo of filtered) {
     const card = element('article', 'demo-card');
     const art = element('div', 'card-art');
-    art.append(element('span', 'monogram', demo.name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()), element('span', 'site-label', 'WEBSITE DEMO'));
+    art.append(element('span', 'monogram', demo.name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()), element('span', 'site-label', demo.pwa ? 'PWA ENABLED' : 'WEBSITE DEMO'));
     const body = element('div', 'card-body');
     const url = element('span', 'site-url', demo.url.replace('https://', '')); url.title = demo.url;
     body.append(element('h3', '', demo.name), url, element('p', 'card-meta', `Added ${new Date(demo.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`));
@@ -337,22 +344,23 @@ $('upload-form').onsubmit = async event => {
   if (button.disabled) return;
   const demo = editTarget;
   const nameOnly = Boolean(demo && !selected.length);
-  const controls = [button, $('choose-files'), $('choose-folder'), $('clear-upload'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
+  const pwa = $('pwa').checked, appName = $('app-name').value.trim(), changed = appChanged();
+  const controls = [button, $('pwa'), $('app-name'), $('choose-files'), $('choose-folder'), $('clear-upload'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
   try {
     const name = $('company').value.trim();
     if (!name) throw new Error('Enter a demo name.');
     if (!nameOnly && !$('homepage').value) throw new Error('Choose a top-level .html or .htm file for the homepage.');
     if (selected.length > 1000 || selected.reduce((n, f) => n + f.file.size, 0) > 50 * 1024 * 1024) throw new Error('Choose up to 1,000 files, totalling no more than 50 MB.');
     controls.forEach(control => { control.disabled = true; });
-    button.textContent = nameOnly ? 'Saving name…' : demo ? 'Updating demo…' : 'Uploading demo…';
+    button.textContent = nameOnly ? 'Saving…' : demo ? 'Updating demo…' : 'Uploading demo…';
     const files = [];
     for (const item of selected) files.push({ path: item.path, content: await encodeFile(item.file) });
     const endpoint = demo ? '/api/demos/' + encodeURIComponent(demo.slug) : '/api/demos';
     const response = await fetch(endpoint, {
       method: nameOnly ? 'PATCH' : demo ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(nameOnly ? { name, revision: demo.revision }
-        : { name, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
+      body: JSON.stringify(nameOnly ? { name, pwa, appName, revision: demo.revision }
+        : { name, pwa, appName, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
     });
     if (response.status === 401) { location.replace('/admin'); return; }
     const result = await response.json().catch(() => ({}));
@@ -363,8 +371,10 @@ $('upload-form').onsubmit = async event => {
       await load();
       $('upload-form').hidden = true;
       $('edit-result').hidden = false;
-      $('edit-result-title').textContent = nameOnly ? 'Name saved' : 'Demo updated';
-      $('edit-confirmation').textContent = nameOnly
+      $('edit-result-title').textContent = nameOnly && !changed ? 'Name saved' : 'Demo updated';
+      $('edit-confirmation').textContent = changed
+        ? (pwa ? 'Installation enabled.' : 'Installation switched off. Existing installs will return to the website the next time they open online.') + ' Your link and view history are unchanged.'
+        : nameOnly
         ? 'The card now reads “' + name + '”. The website, link and view history are unchanged.'
         : name + ' is live at the same link. Your view history is unchanged.';
       $('view-update').textContent = nameOnly ? 'View demo' : 'View updated demo';
@@ -374,7 +384,7 @@ $('upload-form').onsubmit = async event => {
       uploadDialog.scrollTop = 0;
     } else {
       uploadDialog.close();
-      showNotice('Demo published. Ready to share: ' + result.url);
+      showNotice((pwa ? 'Installable demo published. ' : 'Demo published. Ready to share: ') + result.url);
       await load();
     }
   } catch (error) {

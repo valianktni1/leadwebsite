@@ -1,3 +1,4 @@
+import { servePwa, pwaRequest, parkUI } from './lib/demo-pwa.mjs';
 import { openDemoStorage } from './lib/demo-storage.mjs';
 import { openOutreach } from './lib/outreach.mjs';
 import { openCRM } from './lib/crm.mjs';
@@ -31,6 +32,18 @@ export async function createApp(options = {}) {
   const demoExists = slug => withDemo(slug, async () => {
     try { const real = await fs.realpath(path.join(data, slug, 'index.html')); return slugOK(slug) && inside(path.join(dataReal, slug), real); } catch { return false; }
   });
+  // One-time migration of the guest demo only. New uploads always store an explicit flag.
+  const park = 'priory-hill-guest-app-demo';
+  if (await demoExists(park)) {
+    try {
+      const meta = await fs.readFile(path.join(dataReal, park, '.demo.json'), 'utf8')
+        .catch(e => { if (e.code !== 'ENOENT') throw e; return '{}'; });
+      if (!Object.hasOwn(JSON.parse(meta), 'pwa')) {
+        const existing = await describe(park);
+        await renameDemo(park, existing.name, existing.revision, {pwa:true, appName:'Priory Hill & Nutts Farm'});
+      }
+    } catch { console.error('Priory Hill settings could not be migrated. Check the demo details.'); }
+  }
   const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   let crm, outreach;
   const account = await createAccountStore({ getCRM:()=>crm, suppressed:email=>outreach?.excluded(email), prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
@@ -75,7 +88,9 @@ export async function createApp(options = {}) {
     if (demo) headers['Content-Security-Policy'] = "sandbox allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'self'";
     if (demo && /\.html?$/i.test(filename)) {
       const slug = path.relative(dataReal, filename).split(path.sep)[0];
-      const tracker = req ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
+      const framed = req && new URL(req.url, 'http://localhost').searchParams.has('__iv_frame');
+      const parkFrame = framed && slug === park && path.basename(filename) === 'index.html';
+      const tracker = req && !framed ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
       const calculatorScript = calculator.embedded(slug) ? `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>` : '';
       const walkthroughScript = slug === 'appointmentdemo' && path.basename(filename) === 'index.html' ? '<script src="/bridal-walkthrough/watch.js?v=1"></script>' : '';
       // Only forward a shared campaign code to the public bridal trial link.
@@ -86,8 +101,9 @@ export async function createApp(options = {}) {
       const scripts = tracker + calculatorScript + walkthroughScript + referral;
       // Signed per-document tokens and preview exclusions must never be shared from cache.
       headers['Cache-Control'] = 'no-store';
-      if (scripts) {
-        const original = await fs.readFile(filename, 'utf8');
+      if (scripts || parkFrame) {
+        const raw = await fs.readFile(filename, 'utf8');
+        const original = parkFrame ? parkUI(raw) : raw;
         const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, scripts + '</body>') : original + scripts;
         headers['Content-Length'] = Buffer.byteLength(html);
         res.writeHead(200, headers); return res.end(method === 'HEAD' ? undefined : html);
@@ -197,11 +213,11 @@ export async function createApp(options = {}) {
           const slug = target[1];
           if (!slugOK(slug)) return json(res, 404, { error: 'Demo not found.' });
           const body = await readJSON(req, 4096);
-          if (Object.keys(body).some(key => !['name', 'revision'].includes(key)))
-            return json(res, 400, { error: 'Only the demo name can be changed here.' });
+          if (Object.keys(body).some(key => !['name', 'revision', 'pwa', 'appName'].includes(key)))
+            return json(res, 400, { error: 'Only demo details can be changed here.' });
           if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 160)
             return json(res, 400, { error: 'Enter a demo name of up to 160 characters.' });
-          await renameDemo(slug, body.name.trim(), body.revision);
+          await renameDemo(slug, body.name.trim(), body.revision, body);
           return json(res, 200, { url: publicURL + '/' + slug + '/' });
         }
         if (target && req.method === 'DELETE') {
@@ -258,7 +274,7 @@ export async function createApp(options = {}) {
               if (seen.has(key.slice(0, i))) return json(res, 400, { error: 'A file and a folder have the same path.' });
             }
           }
-          await publish({ slug: body.slug, name: body.name, files, homepage, revision: body.revision }, editing);
+          await publish({ slug: body.slug, name: body.name, files, homepage, revision: body.revision, pwa: body.pwa, appName: body.appName }, editing);
           return json(res, editing ? 200 : 201, { url: publicURL + '/' + body.slug + '/' });
         }
         return json(res, 404, { error: 'Not found' });
@@ -275,9 +291,20 @@ export async function createApp(options = {}) {
         res.writeHead(308, { Location: `/${parts[0]}/${url.search}` }); return res.end();
       }
       if (parts.at(-1) === '') parts[parts.length - 1] = 'index.html';
-      if (!safeParts(parts)) return json(res, 404, { error: 'Page not found' });
+      const embedded = req.headers['sec-fetch-dest'] === 'iframe' && parts.length === 2;
+      const route = !embedded && pathname === url.pathname && pwaRequest(parts, url);
+      if (!safeParts(parts) && !route) return json(res, 404, { error: 'Page not found' });
       // Open the file before releasing the slug so a concurrent edit cannot mix versions.
       return await withDemo(parts[0], async () => {
+        if (route) {
+          const home = path.join(dataReal, parts[0], 'index.html');
+          if ((await fs.realpath(home).catch(() => null)) === home) {
+            const demo = await describe(parts[0]);
+            if (demo.pwa) return servePwa(req, res, demo, route, home,
+              () => demoAnalytics.script(demo.slug, req, account.authenticated(req)));
+          }
+          if (route !== 'home') return json(res, 404, { error: 'App unavailable' });
+        }
         let real;
         try { real = await fs.realpath(path.join(data, ...parts)); } catch { return json(res, 404, { error: 'Page not found' }); }
         const demoRoot = path.join(dataReal, parts[0]);
