@@ -7,7 +7,14 @@
   <div class="section-heading"><div><h2>Your demo collection <span id="count" class="badge">0</span></h2><p>A dedicated link for every potential client.</p></div><div class="card-actions"><button class="button light" id="design-new">Design a website</button><button class="button dark" id="new-demo">+ Add a demo</button></div></div>
   <section class="demo-analytics" aria-label="Demo views">
     <div class="demo-analytics-heading"><div><p class="eyebrow">SEE WHAT IS GETTING NOTICED</p><h2>Your demo views</h2></div><button id="refresh-demo-views" class="button light" type="button">Refresh views</button></div>
-    <div id="demo-view-totals" class="demo-view-totals" aria-live="polite"></div>
+    <div id="demo-view-totals" class="demo-view-totals" aria-live="polite">
+      <div class="demo-view-stat"><span>Total page views</span><strong data-stat="views">–</strong></div>
+      <button class="demo-view-stat" id="today-viewings" type="button" aria-haspopup="dialog" aria-controls="today-dialog">
+        <span>Today’s viewings</span><strong data-stat="today">–</strong>
+      </button>
+      <div class="demo-view-stat"><span>Last 7 days</span><strong data-stat="last7Days">–</strong></div>
+      <div class="demo-view-stat"><span>Last 30 days</span><strong data-stat="last30Days">–</strong></div>
+    </div>
     <p id="demo-view-note" class="help">Loading your demo counters…</p>
     <p class="help">Page views, not unique people. Refreshes and visits to another demo page count again. Signed-in previews, embedded previews and recognised bots are excluded where detectable. Blockers can prevent counting. Select View history for UK times and IP addresses from the last 30 days.</p>
   </section>
@@ -86,6 +93,15 @@
 </form></dialog>
 <dialog id="lead-notes-dialog"><form id="lead-notes-form"><div class="dialog-head"><div><p class="eyebrow">YOUR NEXT STEP</p><h2 id="notes-company">Lead notes</h2></div><button class="close" type="button" id="close-lead-notes" aria-label="Close lead notes">×</button></div><label>Status<select id="notes-status"><option value="new">New</option><option value="contacted">Contacted</option><option value="demo-created">Demo created</option><option value="not-suitable">Not suitable</option></select></label><label>Notes<textarea id="notes-text" rows="7" maxlength="3000" placeholder="What would make a useful demo for this business?"></textarea></label><p id="notes-error" class="error" role="alert" hidden></p><button class="button dark full" id="save-lead-notes" type="submit">Save notes</button></form></dialog>
 <footer><div><a class="brand" href="/admin">ivory<span>digital</span><span class="brand-dot">.</span></a><p>Thoughtful websites. Meaningful connections.</p></div><nav aria-label="Footer"><a href="/admin">Demo collection</a><a href="#" id="footer-add">Add a demo</a><a href="#find-leads" id="footer-find-leads">Find UK leads</a><a href="https://ivorydigital.uk" target="_blank" rel="noopener">Ivory Digital</a></nav><p class="credit">Site designed by Ivory Digital</p></footer>
+<dialog id="today-dialog" aria-labelledby="today-title">
+  <div class="history-head">
+    <div><p class="eyebrow">Demo collection</p><h2 id="today-title">Today’s viewings</h2></div>
+    <button type="button" class="button light" id="today-close" autofocus>Close</button>
+  </div>
+  <p id="today-status" role="status"></p>
+  <ul id="today-list" aria-label="Demos viewed today, most recent first"></ul>
+  <button id="today-refresh" type="button" class="button light">Refresh views</button>
+</dialog>
 <dialog id="view-history" aria-labelledby="history-title">
   <div class="history-head"><div><p class="eyebrow">View history</p><h2 id="history-title"></h2></div>
     <button type="button" class="button light" id="history-close" autofocus>Close</button>

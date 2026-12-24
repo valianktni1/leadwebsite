@@ -92,3 +92,28 @@
 #upload-form #access-settings.paused,.demo-card.paused .card-art{background:#fff5e6;border-color:#dfc6a1}
 .paused #access-state,.demo-card.paused .site-label{color:#783905;background:#ffe2b4}
 .demo-card.paused .site-label{padding:4px 9px;border-radius:16px;z-index:1}
+
+/* Daily breakdown in the private demo collection */
+#today-viewings{position:relative;text-align:left;align-items:flex-start;font:inherit;color:var(--ink);cursor:pointer;background:white;border-color:#a79078}
+#today-viewings>span{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;line-height:1.4}
+#today-viewings::after{content:"";position:absolute;right:16px;bottom:28px;width:8px;height:8px;transform:rotate(45deg);border:solid currentColor;border-width:2px 2px 0 0}
+#today-viewings:hover{background:#fffaef}
+#today-viewings:focus-visible,#today-dialog button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#today-dialog{width:min(620px,calc(100% - 24px))}
+#today-dialog[open]{display:flex;flex-direction:column}
+#today-title{font-size:clamp(21px,5vw,28px)}
+#today-status{font-size:14px;line-height:1.5;margin:14px 0}
+#today-list{margin:0 0 16px;padding:0 5px;list-style:none;overflow-y:auto;overscroll-behavior:contain}
+#today-list:empty{display:none}
+.today-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 0;border-top:1px solid var(--line)}
+.today-info{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}
+.today-info span{font-size:13px;color:#576561}
+.today-info small{font-size:14px;font-variant-numeric:tabular-nums;margin-top:3px}
+.today-row .view-history-link{flex:none;align-self:center;min-height:44px;margin:0}
+#today-refresh{align-self:flex-start}
+@media(max-width:520px){
+  #today-dialog{padding:18px 15px}
+  #today-viewings{padding:12px}
+  #today-viewings::after{bottom:21px;right:12px}
+  .today-row{display:block;padding:13px 0 3px}
+}

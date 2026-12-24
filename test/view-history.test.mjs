@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -83,7 +84,7 @@ test('only the signed-in studio can read individual views', async t => {
     assert.equal((await fetch(base + '/api/demos/absent/history', { headers })).status, 404);
     assert.doesNotMatch(await (await fetch(base + '/api/demos', { headers })).text(), /203\.0\.113/);
     const studio = await (await fetch(base + '/admin', { headers })).text();
-    for (const id of ['tab-crm', 'view-history', 'demo-view-totals']) assert.ok(studio.includes('id="' + id + '"'));
+    for (const id of ['tab-crm', 'view-history', 'demo-view-totals', 'today-viewings', 'today-dialog', 'today-list', 'today-close', 'today-refresh']) assert.ok(studio.includes('id="' + id + '"'));
     const css = studio.match(/href="(\/admin\/style\.css\?v=[a-f0-9]{16})"/)[1];
     const sheet = await (await fetch(base + css)).text();
     assert.match(sheet, /\.demo-view-totals\{display:grid;grid-template-columns:repeat\(4,/);
@@ -94,4 +95,21 @@ test('only the signed-in studio can read individual views', async t => {
   } finally {
     await new Promise(resolve => app.close(resolve));
   }
+});
+
+test('today’s dialog uses UK counts across the collection and keeps same-name demos separate', async () => {
+  const script = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const helper = script.slice(script.indexOf('function viewedToday('), script.indexOf('async function refreshToday('));
+  const viewedToday = runInNewContext(helper + '\nviewedToday');
+  const items = [
+    { name: 'Example', slug: 'example', stats: { today: 2, lastViewed: '2026-07-01T23:10:00Z' } },
+    { name: 'Yesterday', slug: 'previous', stats: { today: 0, lastViewed: '2026-07-01T22:59:00Z' } },
+    { name: 'Example', slug: 'example-app', publicEnabled: false, stats: { today: 3, lastViewed: '2026-07-02T09:15:00Z' } },
+    { name: 'New', slug: 'new' }
+  ];
+  const rows = viewedToday(items);
+  assert.deepEqual(rows.map(d => d.slug), ['example-app', 'example']);
+  assert.equal(rows.reduce((sum, d) => sum + d.stats.today, 0), 5);
+  assert.equal(items[0].slug, 'example');
+  assert.deepEqual(viewedToday([items[1], items[3]]), []);
 });
