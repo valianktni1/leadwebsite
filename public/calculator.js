@@ -11,57 +11,77 @@ async function track(event) {
     if (!response.ok) sent.delete(event);
   } catch { sent.delete(event); }
 }
-if (!settings) $('unavailable').hidden = false;
-else {
-  $('calculator-form').hidden = false;
-  $('mobile-price-bar').hidden = false;
-  $('preview-note').hidden = !preview;
-  $('pages').value = settings.includedPages;
-  $('hosting-option').hidden = settings.monthlyHosting === null;
-  $('hosting-rate').textContent = settings.monthlyHosting === null ? '' : `(${money(settings.monthlyHosting)} / website)`;
-  $('discount-guide').textContent = `2 websites: ${settings.twoDiscount}% off · 3 or more: ${settings.threePlusDiscount}% off the build price.`;
-  $('price-note').textContent = settings.priceNote;
-  $('enquire').hidden = !settings.contactEmail;
-  function render() {
-    const quote = calculateQuote(settings, Number($('pages').value), Number($('websites').value), $('hosting').checked, $('seo').checked);
-    $('seo-rate').textContent = `${money(settings.monthlySeo)}/month includes ${settings.seoIncludedPages} pages · +${money(settings.seoExtraPagePrice)} per extra page/month, per website.`;
-    $('selling-note').hidden = !$('selling').checked;
-    $('app-note').hidden = !$('custom-app').checked;
-    $('selling').setAttribute('aria-expanded', String($('selling').checked));
-    $('custom-app').setAttribute('aria-expanded', String($('custom-app').checked));
-    $('selling-row').hidden = !$('selling').checked;
-    $('app-row').hidden = !$('custom-app').checked;
-    const buildLabel = $('selling').checked || $('custom-app').checked ? 'Build total before quoted extras' : 'Build total';
-    $('build-total-label').textContent = buildLabel;
-    $('pages-value').value = quote.pages;
-    $('websites-value').value = quote.websites;
-    $('base-label').textContent = `${quote.websites} × base build (${settings.includedPages} ${settings.includedPages === 1 ? 'page' : 'pages'} each)`;
-    $('base-amount').textContent = money(settings.basePrice * quote.websites);
-    $('pages-label').textContent = `${quote.extraPages * quote.websites} extra pages × ${money(settings.extraPagePrice)}`;
-    $('pages-amount').textContent = money(quote.extraPages * quote.websites * settings.extraPagePrice);
-    $('saving-label').textContent = `Multi-website discount (${quote.discountPercent}%)`;
-    $('saving-amount').textContent = quote.saving ? '−' + money(quote.saving) : money(0);
-    $('total').textContent = money(quote.total);
-    const hasHosting = $('hosting').checked && settings.monthlyHosting !== null;
-    $('monthly-empty').hidden = hasHosting || $('seo').checked;
-    $('monthly-row').hidden = !hasHosting && !$('seo').checked;
-    $('hosting-row').hidden = !hasHosting;
-    $('hosting-monthly').textContent = money(quote.hostingMonthly);
-    $('seo-row').hidden = !$('seo').checked;
-    $('seo-monthly').textContent = money(quote.seoMonthly);
-    $('seo-breakdown').textContent = `${quote.websites} × (${money(settings.monthlySeo)} + ${quote.seoExtraPages} extra pages × ${money(settings.seoExtraPagePrice)})`;
-    $('monthly').textContent = money(quote.monthly) + ' / month';
-    $('glance-build').textContent = money(quote.total);
-    $('glance-build-label').textContent = $('selling').checked || $('custom-app').checked ? 'Build before quoted extras' : 'One-off build';
-    $('glance-monthly').textContent = hasHosting || $('seo').checked ? money(quote.monthly) + '/mo' : 'Not selected';
-    $('glance-note').hidden = !$('selling').checked && !$('custom-app').checked;
-    const extras = [hasHosting ? `Monthly hosting: ${money(quote.hostingMonthly)}` : '', $('seo').checked ? `Monthly SEO & AI-ready search: ${money(quote.seoMonthly)}` : '', hasHosting || $('seo').checked ? `Monthly total: ${money(quote.monthly)}` : '', $('selling').checked ? 'Online selling setup: additional charge to be confirmed before work starts.' : '', $('custom-app').checked ? 'Custom / booking app: price to be confirmed following consultation.' : ''].filter(Boolean).join('\n');
-    const summary = `Hello Ivory Digital,\n\nI'd like to discuss ${quote.websites} website(s), with ${quote.pages} pages per website.\nBuild subtotal: ${money(quote.subtotal)}\nDiscount: ${quote.discountPercent}% (${money(quote.saving)})\n${buildLabel}: ${money(quote.total)}\n${extras}\n\n${settings.priceNote}`;
-    $('enquire').href = 'mailto:' + settings.contactEmail + '?subject=' + encodeURIComponent('My website estimate') + '&body=' + encodeURIComponent(summary);
-  }
-  for (const id of ['pages', 'websites', 'hosting', 'seo', 'selling', 'custom-app']) $(id).addEventListener('input', () => { render(); track('use'); });
-  $('enquire').addEventListener('click', () => track('enquire'));
-  $('calculator-form').addEventListener('submit', event => event.preventDefault());
-  render();
-  track('open');
+if(settings){
+const rates=settings;
+const labels={"bridal":"Bridal boutiques","cleaning":"Cleaning companies","nursery":"Day nurseries","parks":"Holiday parks","estate":"Estate agents","cars":"Independent car dealers"};
+const params=new URLSearchParams(location.search);
+const sector=Object.prototype.hasOwnProperty.call(labels,params.get('sector'))?params.get('sector'):'';
+
+const names=['hosting','seo','selling','app'];
+function parseQuote(){
+ const p=Number(params.get('pages')),w=Number(params.get('sites'));
+ if(params.get('estimate')!=='1'||!Number.isInteger(p)||p<1||p>50||!Number.isInteger(w)||w<1||w>10)return null;
+ return [p,w,...names.map(n=>params.get(n)==='1')];
+}
+const el=k=>document.getElementById('ivq').querySelector('#'+k);
+let pages=rates.includedPages,sites=1;
+const initial=parseQuote();
+if(initial){
+ [pages,sites]=initial;
+ names.forEach((k,i)=>el(k).checked=initial[i+2]);
+ el('extras').open=initial.slice(2).some(Boolean);
+ el('more').open=sites>1;
+}
+el('hostwrap').hidden=rates.monthlyHosting===null;
+if(el('hostwrap').hidden)el('hosting').checked=false;
+
+function paint(){
+const a=[pages,sites,...names.map(n=>el(n).checked)],q=calculateQuote(rates,...a),all=calculateQuote(rates,pages,sites,true,true);
+el('pages').value=pages;el('sites').value=sites;
+el('pm').disabled=pages===1;el('pp').disabled=pages===50;el('wm').disabled=sites===1;el('wp').disabled=sites===10;
+el('pagesLabel').textContent=sites>1?'Pages per site':'Pages';
+el('example').textContent=pages===3&&rates.includedPages===3?'A typical starting point is Home, Services and Contact.':pages<=rates.includedPages?'The same base price covers up to '+rates.includedPages+' pages.':money(q.extraPages*rates.extraPagePrice)+' for extra pages'+(sites>1?' per site':'')+' included in the build total.';
+el('price').textContent=money(q.total);
+el('desc').textContent=sites+(sites===1?' website':' websites')+' · '+pages+(pages===1?' page':' pages')+(sites>1?' each':'')+(q.saving?' · '+money(q.saving)+' saved':'');
+el('hostRate').textContent=money(all.hostingMonthly)+'/month';el('seoRate').textContent=(all.seoMonthly===rates.monthlySeo&&!a[3]?'From ':'')+money(all.seoMonthly)+'/month';
+el('monthly').hidden=!q.monthly;el('month').textContent=money(q.monthly)+'/mo';
+el('monthlyDesc').textContent=[a[2]?'Hosting':'',a[3]?'SEO and AI search':''].filter(Boolean).join(' and ');
+el('extraDesc').textContent=[a[4]?'Online shop':'',a[5]?'Booking system or app':''].filter(Boolean).map(t=>t+' quoted separately.').join(' ');
+const link=document.getElementById('ivq-link');
+ const expected=[19900,3,7500,1000,5500,3,675,10,15];
+ if(![rates.basePrice,rates.includedPages,rates.extraPagePrice,rates.monthlyHosting,rates.monthlySeo,rates.seoIncludedPages,rates.seoExtraPagePrice,rates.twoDiscount,rates.threePlusDiscount].every((v,i)=>v===expected[i])||rates.contactEmail!=='sales@ivorydigital.uk'){
+  link.href='mailto:'+rates.contactEmail+'?subject=My%20website%20estimate&body='+encodeURIComponent(describe(a));
+  return;
+ }
+ const u=new URL('https://ivorydigital.uk/contact/');
+ u.searchParams.set('topic','website');u.searchParams.set('estimate','1');
+ if(sector)u.searchParams.set('sector',sector);
+ u.searchParams.set('pages',pages);u.searchParams.set('sites',sites);
+ names.forEach((k,i)=>{if(a[i+2])u.searchParams.set(k,'1')});
+ u.hash='enquiry';document.getElementById('ivq-link').href=u.href;
+}
+for(let [k,n] of [['pm',-1],['pp',1],['wm',-1],['wp',1]])el(k).onclick=()=>{if(k[0]==='p')pages+=n;else sites+=n;paint();changed()};
+names.forEach(n=>el(n).onchange=()=>{paint();changed(true)});
+paint();window.addEventListener('pageshow',paint);
+function describe(a){
+ const [p,w,h,s,sell,app]=a,q=calculateQuote(rates,p,w,h,s);
+ const lines=['Website estimate for '+w+(w===1?' website':' websites')+' with '+p+(p===1?' page':' pages')+(w>1?' each':'')+'.',
+ q.saving?'Build before discount '+money(q.subtotal)+' less '+q.discountPercent+'% ('+money(q.saving)+').':'',
+ 'One-off build '+money(q.total)+'.',h?'Hosting '+money(q.hostingMonthly)+' per month.':'',s?'SEO '+money(q.seoMonthly)+' per month.':'',s||h?'Monthly total '+money(q.monthly)+'.':'No monthly services selected.',sell?'Please quote separately for online selling.':'',app?'Please quote separately for a custom or booking app.':''];
+ return lines.filter(Boolean).join('\n');
+}
+
+
+function changed(){track('use')}
+el('starting').textContent='Start with '+rates.includedPages+(rates.includedPages===1?' page':' pages')+' for '+money(rates.basePrice)+'.';
+el('discount').textContent='Each site has the same number of pages. Save '+rates.twoDiscount+'% on two builds or '+rates.threePlusDiscount+'% on three or more.';
+el('explain').textContent='Each site costs '+money(rates.basePrice)+' for up to '+rates.includedPages+' pages, then '+money(rates.extraPagePrice)+' per extra page. '+(rates.monthlyHosting===null?'':'Hosting is '+money(rates.monthlyHosting)+' a month per site. ')+'Ongoing SEO starts at '+money(rates.monthlySeo)+' a month per site for up to '+rates.seoIncludedPages+' pages, then '+money(rates.seoExtraPagePrice)+' a month per extra page. Multi-site discounts apply to the build only.';
+el('pricing-note').hidden=!rates.priceNote;el('pricing-note').textContent=rates.priceNote;
+$('ivq-link').addEventListener('click',()=>track('enquire'));
+$('ivq-link').hidden=!rates.contactEmail;
+$('preview-note').hidden=!preview;
+$('unavailable').hidden=true;
+$('ivq').hidden=false;
+track('open');
+
 }

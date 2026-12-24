@@ -26,3 +26,16 @@ test('monthly SEO includes four pages, scales with extra pages and websites, and
   assert.equal(calculateQuote({ ...rates, seoExtraPagePrice: 500 }, 10, 1, false, true).monthly, 6500);
   assert.equal(calculateQuote(rates, 10, 1, false, false).monthly, 0);
 });
+
+test('Ivory web pricing includes three pages and optional SEO starts at £55', () => {
+  const rates = { basePrice: 19900, includedPages: 3, extraPagePrice: 7500, monthlyHosting: 1000, twoDiscount: 10, threePlusDiscount: 15 };
+  for (let p = 1; p <= 50; p++) for (let w = 1; w <= 10; w++) {
+    for (const hosting of [false, true]) for (const seo of [false, true]) {
+      const q = calculateQuote(rates, p, w, hosting, seo);
+      const extras = Math.max(0, p - 3);
+      const subtotal = w * (19900 + 7500 * extras);
+      assert.equal(q.total, subtotal - Math.round(subtotal * (w === 1 ? 0 : w === 2 ? 10 : 15) / 100));
+      assert.equal(q.monthly, w * ((hosting ? 1000 : 0) + (seo ? 5500 + extras * 675 : 0)));
+    }
+  }
+});

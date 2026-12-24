@@ -1,48 +1,16 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Website calculator · Ivory Digital</title><link rel="stylesheet" href="/calculator/style.css?v={{calculatorVersion}}"><script id="calculator-data" type="application/json">{{calculatorData}}</script><script type="module" src="/calculator/app.js?v={{calculatorVersion}}"></script></head>
-<body><main>
-  <h1>Website calculator</h1>
-  <p id="preview-note" class="preview" hidden>Private preview · not counted in usage</p>
-  <p id="unavailable" hidden>Our pricing is being updated. Please visit <a href="https://ivorydigital.uk" target="_blank" rel="noopener">Ivory Digital</a> to discuss your website.</p>
-  <form id="calculator-form" hidden>
-    <div class="configuration">
-    <section class="details-panel" aria-label="Website details">
-    <h2>Website details</h2>
-    <p class="guidance" id="page-guidance">Allow a page for each main service or product, plus Home, About and Contact. Dedicated, useful pages can support SEO and relevant local searches. Online shops may need separate product pricing.</p>
-    <div class="control"><div class="control-heading"><label for="pages">Pages per website</label><output id="pages-value" for="pages">5</output></div><input id="pages" type="range" min="1" max="50" value="5" aria-describedby="page-guidance"><div class="range-ends"><span>1 page</span><span>50 pages</span></div></div>
-    <div class="control"><div class="control-heading"><label for="websites">Number of websites</label><output id="websites-value" for="websites">1</output></div><input id="websites" type="range" min="1" max="10" value="1"><div class="range-ends"><span>1 website</span><span>10 websites</span></div></div>
-    <p class="discount-guide" id="discount-guide"></p>
-    </section>
-    <section class="extras" aria-label="Optional services"><h2>Optional services</h2>
-      <label class="extra-option"><input type="checkbox" id="seo"><span>Do you want full on-page SEO and AI-ready search?<small id="seo-rate"></small></span></label>
-      <label class="extra-option"><input type="checkbox" id="selling" aria-controls="selling-note" aria-expanded="false"><span>Will you be selling products online?</span></label>
-      <p class="extra-note" id="selling-note" hidden>Depending on the number of products and the setup involved, an additional charge may apply. We’ll keep this as low as possible and confirm it with you before work starts.</p>
-      <label class="extra-option"><input type="checkbox" id="custom-app" aria-controls="app-note" aria-expanded="false"><span>Do you need a booking app or a custom app?</span></label>
-      <p class="extra-note" id="app-note" hidden>We can design an app tailored to your business and website, such as a booking system. Pricing will be confirmed following a consultation.</p>
-    <label class="extra-option hosting" id="hosting-option" hidden><input type="checkbox" id="hosting"><span>Include monthly hosting <small id="hosting-rate"></small></span></label>
-    </section>
-    </div>
-    <aside class="quote-summary" aria-label="Your estimate" aria-live="polite" aria-atomic="true">
-    <section class="estimate" aria-label="One-off build price">
-      <h2>One-off build</h2>
-      <div class="price-row"><span id="base-label">Website build</span><span id="base-amount"></span></div>
-      <div class="price-row"><span id="pages-label">Additional pages</span><span id="pages-amount"></span></div>
-      <div class="price-row saving"><span id="saving-label">Multi-website discount</span><span id="saving-amount"></span></div>
-      <div class="price-row total"><span><span id="build-total-label">Build total</span><small>One-off payment</small></span><strong id="total"></strong></div>
-      <div class="price-row" id="selling-row" hidden><span>Online selling setup</span><span>To be confirmed</span></div>
-      <div class="price-row" id="app-row" hidden><span>Custom / booking app</span><span>After consultation</span></div>
-    </section>
-    <section class="monthly-panel" aria-label="Monthly services">
-      <h2>Monthly services</h2>
-      <p id="monthly-empty" class="monthly-empty">Choose SEO or hosting to see your monthly price.</p>
-      <div class="price-row" id="hosting-row" hidden><span>Monthly hosting</span><span id="hosting-monthly"></span></div>
-      <div class="price-row" id="seo-row" hidden><span>Monthly SEO &amp; AI-ready search<small id="seo-breakdown"></small></span><span id="seo-monthly"></span></div>
-      <div class="price-row monthly" id="monthly-row" hidden><span>Monthly total <small>No multi-website discount</small></span><strong id="monthly"></strong></div>
-    </section>
-    <p class="price-note" id="price-note"></p>
-    <a class="enquire" id="enquire" target="_blank" rel="noopener" hidden>Discuss this estimate <span aria-hidden="true">↗</span></a>
-    </aside>
-  </form>
-</main><footer><nav aria-label="Footer"><a href="https://ivorydigital.uk" target="_blank" rel="noopener">Ivory Digital</a></nav><p>Site designed by Ivory Digital</p></footer>
-<div class="mobile-price-bar" id="mobile-price-bar" role="region" aria-label="Price at a glance" hidden><div class="glance-totals"><div><span id="glance-build-label">One-off build</span><strong id="glance-build"></strong></div><div><span>Monthly services</span><strong id="glance-monthly"></strong></div></div><p id="glance-note" hidden>Online selling and custom apps are quoted separately.</p></div>
-</body></html>
+<body><main><header><a target="_blank" rel="noopener" href="https://ivorydigital.uk/">Ivory Digital</a></header><p hidden id="preview-note">Private preview. No activity counted.</p><p id="unavailable">For a website quote, <a href="https://ivorydigital.uk/contact/?topic=website" target="_blank" rel="noopener">contact Mark</a>.</p><div id="ivq" hidden role="group" aria-label="Website price calculator"><article><section><h1>What will my website cost?</h1><p id="starting">Start with three pages for £199.</p>
+<div class="flex"><span id="pagesLabel">Pages</span><div class="count"><button type="button" aria-label="Remove one page" id="pm">−</button><output id="pages">3</output><button type="button" aria-label="Add one page" id="pp">+</button></div></div>
+<small id="example">A typical starting point is Home, Services and Contact.</small>
+<details id="extras"><summary>Optional services</summary>
+<label class="row" id="hostwrap"><input type="checkbox" id="hosting"><span>Hosting</span><strong id="hostRate"></strong></label>
+<label class="row"><input type="checkbox" id="seo"><span>Ongoing SEO and AI search</span><strong id="seoRate"></strong></label>
+<label class="row"><input type="checkbox" id="selling"><span>Online shop<small>Ask for a separate quote</small></span></label>
+<label class="row"><input type="checkbox" id="app"><span>Booking system or custom app<small>Ask for a separate quote</small></span></label>
+</details>
+<details id="more"><summary>More than one website?</summary><div class="flex"><span>Websites</span><div class="count"><button type="button" id="wm" aria-label="Remove one website">−</button><output id="sites">1</output><button type="button" id="wp" aria-label="Add one website">+</button></div></div><small class="sub" id="discount">Each site has the same number of pages. Save 10% on two builds or 15% on three or more.</small></details>
+</section>
+<section class="summary"><div aria-live="polite"><small>One-off website build</small><div class="price" id="price">£199</div><small id="desc"></small><div class="flex" id="monthly"><span>Optional services</span><b id="month"></b></div><small id="monthlyDesc"></small><small id="extraDesc"></small></div>
+<a class="cta" id="ivq-link" target="_blank" rel="noopener" href="https://ivorydigital.uk/contact/?topic=website#enquiry">Discuss my estimate &nbsp; →</a><small class="note">Guide price only. No obligation.</small><small class="note" id="pricing-note" hidden></small></section></article><details><summary>How is the price worked out?</summary><small id="explain">Each site costs £199 for up to three pages, then £75 per extra page. Hosting is £10 a month per site. Ongoing SEO starts at £55 a month per site for up to three pages, then £6.75 a month per extra page. Multi-site discounts apply to the build only.</small></details>
+</div></main></body></html>
