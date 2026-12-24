@@ -227,3 +227,13 @@ Open **Campaigns → Emails** for outbound email or **Lead searches** for the ex
 **Reply checks** use the matching Hostinger profile with read-only IMAP. The worker checks recent messages in Inbox and available Junk, Trash and Archive folders every five minutes. It reads up to the latest 500 headers per folder in the sync window and inspects matching mail for campaigns from the last 30 days. Only events are saved. Automatic matching can miss aliases, unusual failure formats, or free-text opt-outs. Check replies manually and add missed opt-outs in **Exclusions**. The unsubscribe link requires a confirming POST, including standard one-click mailbox requests. Exclusions cover both Studio senders, including the single-email composer. Sending separately in webmail bypasses Studio exclusions and tracking.
 
 **Storage and upgrades**. Keep a single service instance with a persistent, private CONFIG_DIR. Back up outreach.sqlite alongside the CRM, settings.json and mail.key. Use a consistent SQLite backup or a stopped service. Keep recipient data and any private history import outside the repository. Imports are historical only. Deploying this code does not authorise sending a new campaign. Run `npm ci --ignore-scripts` and `node --test` to test with simulated transports.
+
+## Pause or restore one public link
+
+Open **Demo collection**, choose **Edit** on the demo and switch **Public link** off. Choose **Save and pause link**. The paused card keeps **Edit**, **View history** and **Private preview**. A new upload can also start paused. To reopen the same URL, switch **Public link** on and choose **Save and restore link**.
+
+Existing demos default to public. Pausing leaves the files, visit history and installation settings in place. The server returns an unavailable page (HTTP 410 with no storage) for public requests, including direct files and app resources. An already open page or disconnected device can retain content. The Studio PWA clears its saved copy on its next online launch while paused. Downloaded files cannot be recalled.
+
+Private preview uses a signed-in Studio session and a short-lived, demo-specific cookie for relative files. It does not install the app or count a visit. Links pointing explicitly to the public address still show the unavailable page. Separately hosted sites and other demos have their own access settings.
+
+The TrueNAS upgrade in `scripts/deploy-studio-access.py` targets the existing Demo Studio PWA release. It preserves the current mounts and backs up the previous image, demos and private settings. Rolling back to an older image removes enforcement of the pause setting.

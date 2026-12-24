@@ -298,9 +298,9 @@ test('calculator settings are private, persist, and embed only on selected demos
   await f.setup();
   const settings = await (await f.api('/api/calculator/settings')).json();
   assert.equal(settings.enabled, false);
-  assert.equal(settings.monthlySeo, 3500);
-  assert.equal(settings.seoIncludedPages, 4);
-  assert.equal(settings.seoExtraPagePrice, 875);
+  assert.equal(settings.monthlySeo, 5500);
+  assert.equal(settings.seoIncludedPages, 3);
+  assert.equal(settings.seoExtraPagePrice, 675);
   assert.equal((await f.api('/api/calculator/settings', { ...settings, seoExtraPagePrice: -1 })).status, 400);
   const preview = calculatorData(await (await f.api('/website-calculator/')).text());
   assert.equal(preview.preview, true); assert.equal(preview.settings.basePrice, 50000);

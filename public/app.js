@@ -10,9 +10,23 @@ const slugify = name => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u
 function showNotice(message) { $('notice').textContent = message; $('notice').hidden = false; }
 let editTarget = null;
 const uploadDialog = $('upload-dialog');
+function appChanged() {
+  return editTarget && ($('pwa').checked !== Boolean(editTarget.pwa) || $('app-name').value.trim() !== (editTarget.appName || ''));
+}
+const previewPath = demo => '/admin/preview/' + encodeURIComponent(demo.slug) + '/';
+$('public-enabled').onchange = $('pwa').onchange = $('app-name').oninput = refreshUploadAction;
 function refreshUploadAction() {
+  $('pwa-options').hidden = !$('pwa').checked;
   const nameOnly = editTarget && !selected.length;
-  $('publish').textContent = nameOnly ? 'Save name' : editTarget ? 'Update demo' : 'Publish demo';
+  const live = $('public-enabled').checked;
+  $('access-state').textContent = live ? 'On' : 'Paused';
+  $('access-settings').classList.toggle('paused', !live);
+  $('access-help').textContent = live
+    ? 'Anyone with the link can view this demo. Switch off and save to pause access without deleting anything.'
+    : 'Visitors will see “This demo is currently unavailable”. You can still preview and edit it here, then restore the same link.';
+  $('publish').textContent = !editTarget ? (live ? 'Publish demo' : 'Save as paused')
+    : live !== editTarget.publicEnabled ? (live ? 'Save and restore link' : 'Save and pause link')
+    : nameOnly ? 'Save changes' : 'Update demo';
   $('clear-upload').hidden = !editTarget || !selected.length;
   $('upload-limit').hidden = Boolean(nameOnly);
   if (nameOnly) $('file-summary').textContent = 'Keeping current files';
@@ -28,6 +42,9 @@ function openUpload(demo = null) {
   $('upload-title').textContent = demo ? 'Edit demo' : 'Add a website demo';
   $('company-label').textContent = demo ? 'Demo name' : 'Company name';
   $('company').value = demo?.name || '';
+  $('public-enabled').checked = demo?.publicEnabled !== false;
+  $('pwa').checked = Boolean(demo?.pwa);
+  $('app-name').value = demo?.appName || '';
   $('slug').value = demo?.slug || '';
   $('slug').readOnly = Boolean(demo);
   $('slug-label').hidden = Boolean(demo);
@@ -43,8 +60,8 @@ function openUpload(demo = null) {
   $('upload-error').hidden = true;
   $('upload-prompt').textContent = demo ? 'Replace files (optional)' : 'Choose your demo';
   $('upload-help').textContent = demo
-    ? 'For a name change, leave this blank. To replace the website, choose the new HTML file or the full folder with all its images and pages.'
-    : 'Choose an HTML file or the complete website folder. Anyone with the link can view it.';
+    ? 'Leave this blank to keep your current files. To replace the website, choose the new HTML file or the full folder with all its images and pages.'
+    : 'Choose an HTML file or the complete website folder.';
   refreshUploadAction();
   uploadDialog.showModal();
   if (demo) $('company').focus({ preventScroll: true });
@@ -207,9 +224,10 @@ function render() {
     grid.append(empty); return;
   }
   for (const demo of filtered) {
-    const card = element('article', 'demo-card');
+    const paused = demo.publicEnabled === false;
+    const card = element('article', paused ? 'demo-card paused' : 'demo-card');
     const art = element('div', 'card-art');
-    art.append(element('span', 'monogram', demo.name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()), element('span', 'site-label', 'WEBSITE DEMO'));
+    art.append(element('span', 'monogram', demo.name.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()), element('span', 'site-label', paused ? 'PAUSED' : demo.pwa ? 'PWA ENABLED' : 'WEBSITE DEMO'));
     const body = element('div', 'card-body');
     const url = element('span', 'site-url', demo.url.replace('https://', '')); url.title = demo.url;
     body.append(element('h3', '', demo.name), url, element('p', 'card-meta', `Added ${new Date(demo.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`));
@@ -229,7 +247,7 @@ function render() {
     historyButton.onclick = () => showDemoHistory(demo);
     body.append(metrics, historyButton, element('p', 'demo-last-viewed', stats.lastViewed ? 'Last viewed ' + lastViewed : lastViewed));
     const actions = element('div', 'card-actions');
-    const preview = element('a', 'button light', 'View demo'); preview.href = demo.url; preview.target = '_blank'; preview.rel = 'noopener noreferrer';
+    const preview = element('a', 'button light', paused ? 'Private preview' : 'View demo'); preview.href = paused ? previewPath(demo) : demo.url; preview.target = '_blank'; preview.rel = 'noopener noreferrer';
     const copy = element('button', 'button dark', 'Copy link'); copy.onclick = async () => {
       try { await navigator.clipboard.writeText(demo.url); copy.textContent = 'Copied!'; setTimeout(() => copy.textContent = 'Copy link', 2000); }
       catch { showNotice(`Copy this link: ${demo.url}`); }
@@ -252,7 +270,9 @@ function render() {
         await load();
       } catch (error) { showNotice(error.message); remove.disabled = false; }
     };
-    actions.append(preview, copy, edit, email); body.append(actions, remove); card.append(art, body); grid.append(card);
+    if (paused) actions.append(preview, edit);
+    else actions.append(preview, copy, edit, email);
+    body.append(actions, remove); card.append(art, body); grid.append(card);
   }
 }
 const demoSelectors = [$('demo-first'), $('demo-second')];
@@ -300,14 +320,15 @@ async function openEmailComposer({ lead, demo, followup=false }) {
     if(lead&&!lead.crmId)lead={...lead,...saved.leads.find(item=>item.id===lead.id)};
     if (version !== composerVersion) return;
     demos = collection.demos;
+    const shareable = demos.filter(d => d.publicEnabled !== false);
     for (const select of demoSelectors) {
       select.replaceChildren(new Option('No website link', ''));
-      for (const item of demos) select.add(new Option(item.name, item.slug));
-      select.disabled = !demos.length;
+      for (const item of shareable) select.add(new Option(item.name, item.slug));
+      select.disabled = !shareable.length;
     }
     if (demo) $('demo-first').value = demo.slug;
     if(lead){
-      const picks=[...new Set([...(lead.demoSlugs||[]),...(lead.campaignDemos||[]),...(followup?lead.mail?.[0]?.slugs||[]:[])])].filter(slug=>demos.some(d=>d.slug===slug));
+      const picks=[...new Set([...(lead.demoSlugs||[]),...(lead.campaignDemos||[]),...(followup?lead.mail?.[0]?.slugs||[]:[])])].filter(slug=>shareable.some(d=>d.slug===slug));
       demoSelectors.forEach((select,i)=>select.value=picks[i]||'');
     }
     updateEmailLinks();
@@ -337,22 +358,24 @@ $('upload-form').onsubmit = async event => {
   if (button.disabled) return;
   const demo = editTarget;
   const nameOnly = Boolean(demo && !selected.length);
-  const controls = [button, $('choose-files'), $('choose-folder'), $('clear-upload'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
+  const pwa = $('pwa').checked, appName = $('app-name').value.trim(), changed = appChanged();
+  const publicEnabled = $('public-enabled').checked;
+  const controls = [button, $('public-enabled'), $('pwa'), $('app-name'), $('choose-files'), $('choose-folder'), $('clear-upload'), $('company'), $('slug'), $('homepage'), $('close-dialog')];
   try {
     const name = $('company').value.trim();
     if (!name) throw new Error('Enter a demo name.');
     if (!nameOnly && !$('homepage').value) throw new Error('Choose a top-level .html or .htm file for the homepage.');
     if (selected.length > 1000 || selected.reduce((n, f) => n + f.file.size, 0) > 50 * 1024 * 1024) throw new Error('Choose up to 1,000 files, totalling no more than 50 MB.');
     controls.forEach(control => { control.disabled = true; });
-    button.textContent = nameOnly ? 'Saving name…' : demo ? 'Updating demo…' : 'Uploading demo…';
+    button.textContent = nameOnly ? 'Saving…' : demo ? 'Updating demo…' : 'Uploading demo…';
     const files = [];
     for (const item of selected) files.push({ path: item.path, content: await encodeFile(item.file) });
     const endpoint = demo ? '/api/demos/' + encodeURIComponent(demo.slug) : '/api/demos';
     const response = await fetch(endpoint, {
       method: nameOnly ? 'PATCH' : demo ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(nameOnly ? { name, revision: demo.revision }
-        : { name, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
+      body: JSON.stringify(nameOnly ? { name, pwa, appName, publicEnabled, revision: demo.revision }
+        : { name, pwa, appName, publicEnabled, slug: demo?.slug || $('slug').value, revision: demo?.revision, homepage: $('homepage').value, files })
     });
     if (response.status === 401) { location.replace('/admin'); return; }
     const result = await response.json().catch(() => ({}));
@@ -363,18 +386,25 @@ $('upload-form').onsubmit = async event => {
       await load();
       $('upload-form').hidden = true;
       $('edit-result').hidden = false;
-      $('edit-result-title').textContent = nameOnly ? 'Name saved' : 'Demo updated';
-      $('edit-confirmation').textContent = nameOnly
+      const accessChanged = publicEnabled !== demo.publicEnabled;
+      $('edit-result-title').textContent = accessChanged ? (publicEnabled ? 'Link restored' : 'Link paused')
+        : nameOnly && !changed ? 'Name saved' : 'Demo updated';
+      $('edit-confirmation').textContent = !publicEnabled
+        ? 'Changes saved. Visitors see an unavailable message. Your demo and view history are still here. Use Edit to restore the same link.'
+        : accessChanged ? 'Your demo is available again at the same address. Your view history is unchanged.'
+        : changed
+        ? (pwa ? 'Installation enabled.' : 'Installation switched off. Existing installs will return to the website the next time they open online.') + ' Your link and view history are unchanged.'
+        : nameOnly
         ? 'The card now reads “' + name + '”. The website, link and view history are unchanged.'
         : name + ' is live at the same link. Your view history is unchanged.';
-      $('view-update').textContent = nameOnly ? 'View demo' : 'View updated demo';
-      $('view-update').href = result.url;
+      $('view-update').textContent = !publicEnabled ? 'Private preview' : nameOnly ? 'View demo' : 'View updated demo';
+      $('view-update').href = publicEnabled ? result.url : previewPath(demo);
       uploadDialog.setAttribute('aria-labelledby', 'edit-result-title');
       $('edit-result-title').focus();
       uploadDialog.scrollTop = 0;
     } else {
       uploadDialog.close();
-      showNotice('Demo published. Ready to share: ' + result.url);
+      showNotice(!publicEnabled ? name + ' saved with the public link paused.' : (pwa ? 'Installable demo published. ' : 'Demo published. Ready to share: ') + result.url);
       await load();
     }
   } catch (error) {

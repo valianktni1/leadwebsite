@@ -57,6 +57,27 @@ export async function createAccountStore({ getCRM, suppressed = () => false, con
     const value = randomBytes(32).toString('hex'); sessions.set(tokenHash(value), now + 43200_000); cookie(res, value);
   }
   function authenticated(req) { const value = token(req), expiry = value && sessions.get(tokenHash(value)); return Boolean(expiry && expiry > Date.now()); }
+  // Sandboxed HTML has an opaque origin, so the Strict Studio cookie isn't
+  // sent with requests for its relative files. Grant read-only access to one
+  // preview for 15 minutes, bound to the existing session and revoked on logout.
+  const previews = new Map();
+  function canPreview(req, res, slug) {
+    const now = Date.now();
+    if (authenticated(req)) {
+      const session = tokenHash(token(req));
+      for (const [id, grant] of previews) {
+        if (grant.until <= now || !sessions.has(grant.session)) previews.delete(id);
+      }
+      if (previews.size >= 256) previews.delete(previews.keys().next().value);
+      const id = randomBytes(32).toString('hex');
+      previews.set(tokenHash(id), { slug, session, until: now + 900_000 });
+      res.setHeader('Set-Cookie', `ivory_preview=${id}; HttpOnly; Secure; SameSite=None; Path=/admin/preview/${slug}/; Max-Age=900`);
+      return true;
+    }
+    const id = /(?:^|;\s*)ivory_preview=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const grant = id && previews.get(tokenHash(id));
+    return Boolean(grant && grant.slug === slug && grant.until > now && sessions.get(grant.session) > now);
+  }
   function throttle(req) {
     const ip = req.socket.remoteAddress, now = Date.now();
     for (const [key, item] of attempts) if (item.until <= now) attempts.delete(key);
@@ -106,7 +127,7 @@ export async function createAccountStore({ getCRM, suppressed = () => false, con
   }
   return {
     senders, mailbox, deliver,
-    hasAccount: () => Boolean(state.admin), authenticated, getApifyToken,
+    hasAccount: () => Boolean(state.admin), authenticated, canPreview, getApifyToken,
     async handle(req, res, pathname, json) {
       if (pathname === '/api/auth/status' && req.method === 'GET') { json(res, 200, { needsSetup: !state.admin, authenticated: authenticated(req), email: authenticated(req) ? state.admin.email : undefined }); return true; }
       if (pathname === '/api/auth/setup' && req.method === 'POST') {

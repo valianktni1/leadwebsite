@@ -54,6 +54,7 @@ docker build --tag "$next" "https://github.com/valianktni1/leadwebsite.git#$rev"
 docker run --rm --network none --read-only "$next" node --input-type=module -e '
  import {calculateQuote} from "./lib/calculator-math.mjs";
  import {readFileSync} from "node:fs";
+ if(!readFileSync("public/admin.html","utf8").includes("public-enabled")||!readFileSync("public/app.js","utf8").includes("pwa-options"))process.exit(1);
  if(calculateQuote({basePrice:19900,includedPages:3,extraPagePrice:7500},4,1,false,true).monthly!==6175||!readFileSync("public/calculator.js","utf8").includes("ivq-link"))process.exit(1);'
 test "$(docker compose ps -q "$svc")" = "$cid"
 test "$(docker image inspect -f '{{.Id}}' "$tag")" = "$old"

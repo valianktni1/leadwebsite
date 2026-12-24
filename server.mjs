@@ -1,3 +1,4 @@
+import { servePwa, pwaRequest, parkUI } from './lib/demo-pwa.mjs';
 import { openDemoStorage } from './lib/demo-storage.mjs';
 import { openOutreach } from './lib/outreach.mjs';
 import { openCRM } from './lib/crm.mjs';
@@ -20,6 +21,25 @@ const inside = (root, candidate) => candidate === root || candidate.startsWith(r
 const safeParts = parts => parts.every(p => p && !p.startsWith('.') && !/[\\:\x00-\x1f]/.test(p));
 const json = (res, status, value) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
 
+function unavailable(req, res) {
+  // Previously installed workers recognise 410 and retire the saved app on the next online launch.
+  res.writeHead(410, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+  });
+  res.end(req.method === 'HEAD' ? undefined : `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo unavailable | Ivory Digital</title>
+<style>
+body{margin:0;padding:24px;box-sizing:border-box;min-height:100vh;display:grid;place-items:center;
+background:#f6f7f3;color:#17332d;font:1.05rem/1.55 system-ui,sans-serif}
+main{max-width:26rem}strong{font-size:.8rem;letter-spacing:.12em;text-transform:uppercase}
+h1{font:normal clamp(2.1rem,7vw,3rem)/1.08 Georgia,serif;margin:1rem 0}
+</style><main><strong>Ivory Digital</strong><h1>This demo is currently unavailable</h1>
+<p>To restore access, please contact the person who shared this link with you.</p></main></html>`);
+}
+
 export async function createApp(options = {}) {
   const data = path.resolve(options.dataDir || process.env.DATA_DIR || './data');
   const publicURL = (options.publicURL || process.env.PUBLIC_URL || 'https://websites.ivorydigital.uk').replace(/\/$/, '');
@@ -27,14 +47,30 @@ export async function createApp(options = {}) {
   const dataReal = await fs.realpath(data);
   const configDir = path.resolve(options.configDir || process.env.CONFIG_DIR || './config');
   if (inside(dataReal, configDir)) throw new Error('CONFIG_DIR must be outside the public demo dataset.');
-  const { withDemo, describe, publish, renameDemo } = await openDemoStorage(dataReal, slugOK);
+  const { withDemo, describe, publish, renameDemo, isPublic } = await openDemoStorage(dataReal, slugOK);
+  // Email and outreach may only share public demos. Private Studio tools retain access.
   const demoExists = slug => withDemo(slug, async () => {
+    try { return (await describe(slug)).publicEnabled; } catch { return false; }
+  });
+  const demoStored = slug => withDemo(slug, async () => {
     try { const real = await fs.realpath(path.join(data, slug, 'index.html')); return slugOK(slug) && inside(path.join(dataReal, slug), real); } catch { return false; }
   });
-  const designs = designQueue(configDir, demoExists, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
+  // One-time migration of the guest demo only. New uploads always store an explicit flag.
+  const park = 'priory-hill-guest-app-demo';
+  if (await demoStored(park)) {
+    try {
+      const meta = await fs.readFile(path.join(dataReal, park, '.demo.json'), 'utf8')
+        .catch(e => { if (e.code !== 'ENOENT') throw e; return '{}'; });
+      if (!Object.hasOwn(JSON.parse(meta), 'pwa')) {
+        const existing = await describe(park);
+        await renameDemo(park, existing.name, existing.revision, {pwa:true, appName:'Priory Hill & Nutts Farm'});
+      }
+    } catch { console.error('Priory Hill settings could not be migrated. Check the demo details.'); }
+  }
+  const designs = designQueue(configDir, demoStored, id=>leads.prepareLead(id), (id,slug)=>leads.attachDemo(id,slug));
   let crm, outreach;
   const account = await createAccountStore({ getCRM:()=>crm, suppressed:email=>outreach?.excluded(email), prepareLead:id=>leads.prepareLead(id),recordMail:(id,entry)=>leads.recordMail(id,entry), configDir, publicURL, mailTransport: options.mailTransport, saveSentCopy: options.saveSentCopy, apifyToken: options.apifyToken, apifyClient: options.apifyClient, demoExists });
-  const calculator = await createCalculator({ configDir, demoExists });
+  const calculator = await createCalculator({ configDir, demoExists: demoStored });
   const demoAnalytics = await createDemoAnalytics({ configDir, onVisit:(slug,code)=>outreach.visit(slug,code) });
   let calculatorPage = await fs.readFile(path.join(ROOT, 'public/calculator.html'), 'utf8');
   const calculatorHash = createHash('sha256');
@@ -73,9 +109,11 @@ export async function createApp(options = {}) {
     const headers = { 'Content-Type': MIME[path.extname(filename).toLowerCase()] || 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': res.getHeader('Cache-Control') || 'no-cache' };
     // Opaque origins keep uploaded demos isolated from authenticated management APIs.
     if (demo) headers['Content-Security-Policy'] = "sandbox allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'self'";
-    if (demo && /\.html?$/i.test(filename)) {
+    if (demo === true && /\.html?$/i.test(filename)) {
       const slug = path.relative(dataReal, filename).split(path.sep)[0];
-      const tracker = req ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
+      const framed = req && new URL(req.url, 'http://localhost').searchParams.has('__iv_frame');
+      const parkFrame = framed && slug === park && path.basename(filename) === 'index.html';
+      const tracker = req && !framed ? demoAnalytics.script(slug, req, account.authenticated(req)) : '';
       const calculatorScript = calculator.embedded(slug) ? `<script src="/calculator/embed.js?v=${embedVersion}" data-source="${slug}"></script>` : '';
       const walkthroughScript = slug === 'appointmentdemo' && path.basename(filename) === 'index.html' ? '<script src="/bridal-walkthrough/watch.js?v=1"></script>' : '';
       // Only forward a shared campaign code to the public bridal trial link.
@@ -86,8 +124,9 @@ export async function createApp(options = {}) {
       const scripts = tracker + calculatorScript + walkthroughScript + referral;
       // Signed per-document tokens and preview exclusions must never be shared from cache.
       headers['Cache-Control'] = 'no-store';
-      if (scripts) {
-        const original = await fs.readFile(filename, 'utf8');
+      if (scripts || parkFrame) {
+        const raw = await fs.readFile(filename, 'utf8');
+        const original = parkFrame ? parkUI(raw) : raw;
         const html = /<\/body\s*>/i.test(original) ? original.replace(/<\/body\s*>/i, scripts + '</body>') : original + scripts;
         headers['Content-Length'] = Buffer.byteLength(html);
         res.writeHead(200, headers); return res.end(method === 'HEAD' ? undefined : html);
@@ -113,6 +152,13 @@ export async function createApp(options = {}) {
     res.writeHead(200, headers);
     if (method === 'HEAD') return res.end();
     (await fs.open(filename)).createReadStream().on('error', () => res.destroy()).pipe(res);
+  }
+  async function serveUpload(req, res, parts, preview = false) {
+    let real;
+    try { real = await fs.realpath(path.join(data, ...parts)); }
+    catch { return json(res, 404, { error: 'Page not found' }); }
+    if (!inside(path.join(dataReal, parts[0]), real)) return json(res, 404, { error: 'Page not found' });
+    return serve(res, real, preview ? 'preview' : true, req.method, req);
   }
   let adminPage = await fs.readFile(path.join(ROOT, 'public/admin.html'), 'utf8');
   for (const script of ['outreach.js','outreach.css','style.css', 'app.js', 'leads.js', 'calculator-admin.js', 'crm.css', 'crm.js']) {
@@ -164,12 +210,22 @@ export async function createApp(options = {}) {
           return res.end(req.method === 'HEAD' ? undefined : adminPage);
         }
         if (['/admin/outreach.js','/admin/outreach.css','/admin/crm.css','/admin/crm.js','/admin/app.js', '/admin/style.css', '/admin/auth.js', '/admin/leads.js', '/admin/leads.css', '/admin/calculator-admin.js', '/admin/calculator-admin.css'].includes(pathname)) return serve(res, path.join(ROOT, 'public', path.basename(pathname)));
+        // Keep private previews outside the public PWA scope. Serve only sandboxed
+        // upload files, without tracking, a service worker or a shareable token.
+        if (pathname.startsWith('/admin/preview/') && ['GET', 'HEAD'].includes(req.method)) {
+          const parts = pathname.slice('/admin/preview/'.length).split('/');
+          if (parts.at(-1) === '') parts[parts.length - 1] = 'index.html';
+          if (parts.length < 2 || !slugOK(parts[0]) || !safeParts(parts))
+            return json(res, 404, { error: 'Page not found' });
+          if (!account.canPreview(req, res, parts[0])) return json(res, 401, { error: 'Open the private preview from your Studio.' });
+          return await withDemo(parts[0], () => serveUpload(req, res, parts, true));
+        }
         if (!account.authenticated(req)) return json(res, 401, { error: 'Please sign in to manage your demos.' });
         if (pathname === '/api/outreach') return await outreach.api(req,res,json);
         const history = /^\/api\/demos\/([a-z0-9-]+)\/history$/.exec(pathname);
         if (history) {
           if (req.method !== 'GET') return json(res, 405, { error: 'Use GET.' });
-          if (!slugOK(history[1]) || !await demoExists(history[1])) return json(res, 404, { error: 'Demo not found.' });
+          if (!slugOK(history[1]) || !await demoStored(history[1])) return json(res, 404, { error: 'Demo not found.' });
           return json(res, 200, demoAnalytics.history(history[1]));
         }
         if (pathname === '/api/crm') return await crm.handle(req,res,url,json);
@@ -197,11 +253,11 @@ export async function createApp(options = {}) {
           const slug = target[1];
           if (!slugOK(slug)) return json(res, 404, { error: 'Demo not found.' });
           const body = await readJSON(req, 4096);
-          if (Object.keys(body).some(key => !['name', 'revision'].includes(key)))
-            return json(res, 400, { error: 'Only the demo name can be changed here.' });
+          if (Object.keys(body).some(key => !['name', 'revision', 'pwa', 'appName', 'publicEnabled'].includes(key)))
+            return json(res, 400, { error: 'Only demo details can be changed here.' });
           if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 160)
             return json(res, 400, { error: 'Enter a demo name of up to 160 characters.' });
-          await renameDemo(slug, body.name.trim(), body.revision);
+          await renameDemo(slug, body.name.trim(), body.revision, body);
           return json(res, 200, { url: publicURL + '/' + slug + '/' });
         }
         if (target && req.method === 'DELETE') {
@@ -258,7 +314,7 @@ export async function createApp(options = {}) {
               if (seen.has(key.slice(0, i))) return json(res, 400, { error: 'A file and a folder have the same path.' });
             }
           }
-          await publish({ slug: body.slug, name: body.name, files, homepage, revision: body.revision }, editing);
+          await publish({ slug: body.slug, name: body.name, files, homepage, revision: body.revision, pwa: body.pwa, appName: body.appName, publicEnabled: body.publicEnabled }, editing);
           return json(res, editing ? 200 : 201, { url: publicURL + '/' + body.slug + '/' });
         }
         return json(res, 404, { error: 'Not found' });
@@ -271,18 +327,26 @@ export async function createApp(options = {}) {
       if (pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
       const parts = pathname.slice(1).split('/');
       if (!slugOK(parts[0])) return json(res, 404, { error: 'Demo not found' });
-      if (parts.length === 1) {
-        res.writeHead(308, { Location: `/${parts[0]}/${url.search}` }); return res.end();
-      }
       if (parts.at(-1) === '') parts[parts.length - 1] = 'index.html';
-      if (!safeParts(parts)) return json(res, 404, { error: 'Page not found' });
+      const embedded = req.headers['sec-fetch-dest'] === 'iframe' && parts.length === 2;
+      const route = !embedded && pathname === url.pathname && pwaRequest(parts, url);
+      if (!safeParts(parts) && !route) return json(res, 404, { error: 'Page not found' });
       // Open the file before releasing the slug so a concurrent edit cannot mix versions.
       return await withDemo(parts[0], async () => {
-        let real;
-        try { real = await fs.realpath(path.join(data, ...parts)); } catch { return json(res, 404, { error: 'Page not found' }); }
-        const demoRoot = path.join(dataReal, parts[0]);
-        if (!inside(demoRoot, real)) return json(res, 404, { error: 'Page not found' });
-        return serve(res, real, true, req.method, req);
+        if (!await isPublic(parts[0])) return unavailable(req, res);
+        if (parts.length === 1) {
+          res.writeHead(308, { Location: `/${parts[0]}/${url.search}` }); return res.end();
+        }
+        if (route) {
+          const home = path.join(dataReal, parts[0], 'index.html');
+          if ((await fs.realpath(home).catch(() => null)) === home) {
+            const demo = await describe(parts[0]);
+            if (demo.pwa) return servePwa(req, res, demo, route, home,
+              () => demoAnalytics.script(demo.slug, req, account.authenticated(req)));
+          }
+          if (route !== 'home') return json(res, 404, { error: 'App unavailable' });
+        }
+        return serveUpload(req, res, parts);
       });
     } catch (error) {
       if (error instanceof RequestError) return json(res, error.status, { error: error.message });
